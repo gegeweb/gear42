@@ -1,0 +1,10 @@
+node_modules/
+dist/
+release/
+*.sqlite*
+.env*
+.DS_Store
+.tools/
+media/
+exports/
+catalogs/

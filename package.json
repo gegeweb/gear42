@@ -1,0 +1,29 @@
+{
+  "name": "gear42",
+  "productName": "Gear42",
+  "version": "0.1.0",
+  "private": true,
+  "author": "Gérald Niel",
+  "license": "GPL-3.0-or-later",
+  "main": "dist/desktop/main.js",
+  "scripts": {
+    "build": "tsc && vite build --base=./ --outDir dist/web",
+    "start": "npm run build && electron .",
+    "test": "tsc && node --test tests/catalog.cjs",
+    "test:ui": "npm run build && node tests/window.cjs"
+  },
+  "dependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "electron": "^41.0.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.0",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "prettier": "^3.6.0",
+    "playwright-core": "^1.56.0"
+  }
+}

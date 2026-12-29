@@ -1,0 +1,178 @@
+* {
+  box-sizing: border-box;
+}
+main {
+  --bg: #121212;
+  --work: #1b1b1b;
+  --panel: #242424;
+  --field: #2d2d2d;
+  --text: #f5f5f5;
+  --muted: #b8b8b8;
+  --selected: #422d20;
+  --accent: #f58232;
+  color-scheme: dark;
+  font: 15px system-ui;
+  color: var(--text);
+  background: var(--bg);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+.light {
+  --bg: #eee;
+  --work: white;
+  --panel: #fafafa;
+  --field: #eee;
+  --text: #222;
+  --muted: #555;
+  --selected: #ffdec9;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: light) {
+  .system {
+    --bg: #eee;
+    --work: white;
+    --panel: #fafafa;
+    --field: #eee;
+    --text: #222;
+    --muted: #555;
+    --selected: #ffdec9;
+    color-scheme: light;
+  }
+}
+header,
+nav,
+form,
+.panes {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+header,
+nav {
+  padding: 10px 20px;
+}
+header {
+  background: var(--work);
+}
+img {
+  width: 142px;
+  border-radius: 6px;
+}
+span,
+section,
+.panes {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+button,
+select,
+input {
+  font: inherit;
+  padding: 9px 13px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--field);
+  color: inherit;
+  max-width: 100%;
+}
+select {
+  max-width: 220px;
+}
+button {
+  cursor: pointer;
+}
+button:hover,
+input:focus {
+  border-color: var(--accent);
+}
+.primary {
+  background: var(--accent);
+  color: #191919;
+  font-weight: 650;
+}
+:disabled {
+  opacity: 0.55;
+}
+article {
+  margin: auto;
+  padding: 40px;
+  background: var(--work);
+  border-radius: 16px;
+}
+article img,
+dialog img {
+  width: 240px;
+}
+small,
+p {
+  color: var(--muted);
+}
+.panes {
+  align-items: stretch;
+  padding: 0 12px 12px;
+}
+aside,
+section,
+dialog {
+  background: var(--panel);
+  padding: 20px;
+  overflow: auto;
+  border-radius: 10px;
+}
+aside {
+  width: 23%;
+  resize: horizontal;
+  min-width: 175px;
+  max-width: 34%;
+}
+.right {
+  direction: rtl;
+  text-align: left;
+}
+.right > * {
+  direction: ltr;
+}
+section {
+  background: var(--work);
+}
+h3 {
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 18px 0;
+}
+aside button,
+section button {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  margin-bottom: 4px;
+}
+section button {
+  padding: 16px;
+  background: var(--panel);
+}
+section small {
+  display: inline-block;
+  min-width: 155px;
+}
+[aria-pressed="true"] {
+  background: var(--selected);
+  box-shadow: inset 3px 0 var(--accent);
+}
+dialog {
+  width: 480px;
+  padding: 32px;
+  color: inherit;
+  border: none;
+}
+dialog::backdrop {
+  background: #0009;
+}
+.close {
+  float: right;
+}
