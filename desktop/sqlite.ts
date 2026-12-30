@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Repository, Snapshot, Locale, Theme } from "./service";
+import type { Details, Repository, Snapshot, Locale, Theme } from "./service";
 function connect(path: string, readOnly = false) {
   const db = new DatabaseSync(path, { readOnly });
   db.exec("PRAGMA foreign_keys=ON");
@@ -30,11 +30,20 @@ function migrate(db: DatabaseSync, name: string) {
     family.run(backline, null, "Backline", "Backline");
     article.run(randomUUID(), "DEMO-001", "L-Acoustics X8", speakers);
     article.run(randomUUID(), "DEMO-002", "Bass 42", backline);
-    db.exec("PRAGMA user_version=1; COMMIT");
+    addDetails(db);
+    db.exec(
+      "UPDATE article SET impedance=8, net_kg=12 WHERE code='DEMO-001'; COMMIT",
+    );
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
   }
+}
+function addDetails(db: DatabaseSync) {
+  db.exec(`ALTER TABLE article ADD COLUMN description TEXT NOT NULL DEFAULT '';
+ ALTER TABLE article ADD COLUMN impedance REAL CHECK(impedance>=0);
+ ALTER TABLE article ADD COLUMN net_kg REAL CHECK(net_kg>=0);
+ PRAGMA user_version=2;`);
 }
 export class SQLite implements Repository {
   private db?: DatabaseSync;
@@ -81,9 +90,16 @@ export class SQLite implements Repository {
   }
   open(id: string) {
     const db = connect(this.path(id));
-    if (version(db) !== 1) {
+    try {
+      if (version(db) === 1) {
+        db.exec("BEGIN IMMEDIATE");
+        addDetails(db);
+        db.exec("COMMIT");
+      }
+      if (version(db) !== 2) throw Error("Unsupported schema");
+    } catch (error) {
       db.close();
-      throw Error("Unsupported schema");
+      throw error;
     }
     this.close();
     this.db = db;
@@ -98,8 +114,10 @@ export class SQLite implements Repository {
       articles: db.prepare("SELECT * FROM article ORDER BY code").all(),
     } as unknown as Snapshot;
   }
-  rename(id: string, name: string) {
-    this.db!.prepare("UPDATE article SET name=? WHERE id=?").run(name, id);
+  update(id: string, data: Details) {
+    this.db!.prepare(
+      "UPDATE article SET name=?,description=?,impedance=?,net_kg=? WHERE id=?",
+    ).run(data.name, data.description, data.impedance, data.net_kg, id);
   }
   preferences(locale: Locale, theme: Theme) {
     this.db!.prepare("UPDATE catalog SET locale=?,theme=?").run(locale, theme);

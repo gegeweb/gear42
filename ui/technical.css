@@ -1,0 +1,123 @@
+.tech {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+}
+.tech-head,
+.tech-tools,
+.tech-value,
+.tech-stats {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.tech-head {
+  justify-content: space-between;
+  color: var(--muted);
+}
+.tech-tools {
+  flex-wrap: wrap;
+}
+.tech button,
+.tech select,
+.sheet .tech input {
+  font-size: 13px;
+  padding: 7px 10px;
+  margin: 0;
+  min-width: 0;
+}
+.sheet .tech-tools input {
+  flex: 1;
+  min-width: 155px;
+}
+.tech-stats {
+  background: var(--panel);
+  padding: 14px 18px;
+  gap: 24px;
+  border-radius: 10px;
+}
+.tech-stats div {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 6px;
+}
+.tech small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.tech progress {
+  grid-column: span 2;
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+.tech-group {
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  overflow: hidden;
+}
+.tech .tech-title {
+  width: 100%;
+  padding: 11px 14px;
+  background: var(--panel);
+  font-weight: 600;
+  font-size: 14px;
+}
+.tech-title small {
+  margin-left: auto;
+}
+.tech-line {
+  display: grid;
+  grid-template-columns: 32px minmax(140px, 1fr) minmax(165px, 32%) 105px 32px;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--rule);
+}
+.tech-line button {
+  background: transparent;
+  text-align: left;
+  padding: 6px;
+}
+.tech-line .star {
+  color: var(--muted);
+  font-size: 17px;
+}
+.tech [aria-pressed="true"] {
+  color: var(--ink);
+}
+.tech button[aria-pressed="true"]:not(.star) {
+  background: var(--selected);
+}
+.tech-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sheet .tech-value input {
+  max-width: 112px;
+}
+.tech-panel {
+  display: grid;
+  gap: 10px;
+  background: var(--panel);
+  padding: 14px 18px;
+  border-left: 3px solid var(--accent);
+}
+.tech-panel input[type="number"] {
+  max-width: 180px;
+}
+.tech button:disabled {
+  cursor: default;
+}
+.tech-group > button:not(.tech-title) {
+  margin: 8px 14px;
+}
+.sheet button.metric {
+  width: 100%;
+  font-size: 14px;
+}
+.tech .star {
+  box-shadow: none;
+}

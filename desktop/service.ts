@@ -1,18 +1,24 @@
 export type Locale = "fr" | "en";
 export type Theme = "dark" | "light" | "system";
 export type Catalog = { id: string; name: string };
+export type Details = {
+  name: string;
+  description: string;
+  impedance: number | null;
+  net_kg: number | null;
+};
 export type Snapshot = Catalog & {
   locale: Locale;
   theme: Theme;
   families: { id: string; parent_id: string | null; fr: string; en: string }[];
-  articles: { id: string; code: string; name: string; family_id: string }[];
+  articles: (Details & { id: string; code: string; family_id: string })[];
 };
 export interface Repository {
   list(): Catalog[];
   create(name: string): string;
   open(id: string): void;
   read(): Snapshot;
-  rename(id: string, name: string): void;
+  update(id: string, data: Details): void;
   preferences(locale: Locale, theme: Theme): void;
   close(): void;
 }
@@ -35,10 +41,21 @@ export class Service {
     this.repo.open(id);
     return this.repo.read();
   }
-  rename(id: string, name: string) {
+  update(id: string, data: Details) {
     if (!this.repo.read().articles.some((a) => a.id === id))
       throw Error("Unknown article");
-    this.repo.rename(id, label(name));
+    const { name, description, impedance, net_kg } = data;
+    if (typeof description !== "string" || description.length > 4000)
+      throw Error("Invalid description");
+    for (const n of [impedance, net_kg])
+      if (n !== null && (!Number.isFinite(n) || n < 0))
+        throw Error("Invalid measurement");
+    this.repo.update(id, {
+      name: label(name),
+      description: description.trim(),
+      impedance,
+      net_kg,
+    });
     return this.repo.read();
   }
   preferences(locale: Locale, theme: Theme) {
@@ -52,7 +69,24 @@ export class Service {
   }
 }
 export type Bridge = {
-  [K in keyof Service]: (
+  [K in Exclude<keyof Service, "update">]: (
     ...args: Parameters<Service[K]>
   ) => Promise<ReturnType<Service[K]>>;
-} & { onAbout: (callback: () => void) => void };
+} & {
+  showArticle: (id: string) => Promise<void>;
+  current: () => Promise<WindowState>;
+  commit: (
+    version: number,
+    demo: DemoState,
+    data?: Details,
+  ) => Promise<WindowState>;
+  onState: (callback: (state: WindowState) => void) => void;
+  onAbout: (callback: () => void) => void;
+};
+export type DemoState = Record<string, [string, unknown][]>;
+export type WindowState = {
+  catalog: Snapshot;
+  version: number;
+  demo: DemoState;
+  article?: string;
+};

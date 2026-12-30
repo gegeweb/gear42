@@ -1,0 +1,211 @@
+.presentation .bar,
+.presentation .languages,
+.presentation .tools,
+.presentation .usage,
+.presentation .actions,
+.presentation .badge,
+.presentation .link-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.presentation .bar {
+  justify-content: space-between;
+  font-size: 14px;
+  min-height: 23px;
+}
+.presentation button,
+.presentation select {
+  padding: 7px 11px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.presentation .languages {
+  gap: 2px;
+  background: var(--bg);
+  padding: 3px;
+  border-radius: 9px;
+}
+.presentation .languages button {
+  background: transparent;
+  color: var(--muted);
+}
+.presentation button[aria-pressed="true"] {
+  background: var(--selected);
+  color: var(--ink);
+  box-shadow: none;
+}
+.presentation .preview {
+  border-color: var(--rule);
+}
+.presentation > .bar:first-child {
+  margin-bottom: 18px;
+}
+.sheet .presentation textarea {
+  margin: 5px 0 16px;
+  font-size: 14px;
+}
+.presentation .rich {
+  margin: 7px 0 14px;
+}
+.presentation .tools {
+  padding: 5px 8px;
+  gap: 3px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 8px 8px 0 0;
+  flex-wrap: wrap;
+}
+.presentation .tools button {
+  background: transparent;
+  padding: 5px 7px;
+  font-size: 14px;
+}
+.presentation .tools i {
+  height: 16px;
+  border-right: 1px solid var(--rule);
+  margin: 0 3px;
+}
+.presentation .tools select {
+  color: var(--ink);
+  margin-left: 6px;
+  padding: 5px;
+}
+.sheet .prose {
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.presentation .rich .prose {
+  background: var(--field);
+  border-radius: 0 0 8px 8px;
+  border: 1px solid var(--rule);
+  border-top: 0;
+  padding: 12px;
+  min-height: 105px;
+  max-height: 240px;
+  overflow: auto;
+}
+.sheet .prose :is(h2, h3) {
+  font-size: 1.12em;
+  margin: 4px 0;
+  white-space: normal;
+  text-transform: none;
+  color: inherit;
+  letter-spacing: normal;
+}
+.sheet .prose h2 {
+  font-size: 1.3em;
+}
+.sheet .prose a,
+.sheet .prose [data-field] {
+  color: var(--ink);
+}
+.sheet .prose [data-field] {
+  background: var(--selected);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 13px;
+}
+.presentation .count {
+  display: block;
+  text-align: right;
+  margin-top: 5px;
+}
+.presentation details,
+.reading details {
+  border-top: 1px solid var(--rule);
+  padding: 12px 0;
+}
+.presentation summary,
+.reading summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+.presentation summary::marker,
+.reading summary::marker {
+  color: var(--ink);
+}
+.presentation details[open] summary,
+.reading summary {
+  margin-bottom: 8px;
+}
+.presentation .usage {
+  border-bottom: 1px solid var(--rule);
+  padding: 5px 0;
+  gap: 4px;
+}
+.presentation .usage b,
+.sheet .presentation .usage input {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 450;
+  margin: 0;
+  padding: 5px;
+}
+.presentation .usage button {
+  padding: 3px 7px;
+  background: transparent;
+}
+.presentation .usage > small {
+  margin-left: 12px;
+}
+.presentation .actions {
+  margin-top: 10px;
+}
+.sheet .presentation .alert,
+.sheet .presentation .stale,
+.sheet .presentation .progress {
+  color: var(--ink);
+}
+.sheet .presentation .ready {
+  color: light-dark(#226744, #8adaad);
+}
+.presentation .badge button {
+  padding: 3px 6px;
+  font-size: 12px;
+}
+.presentation .report {
+  display: grid;
+  gap: 14px;
+}
+.sheet .reading p,
+.sheet .reading .prose {
+  margin-bottom: 12px;
+}
+.sheet .reading h3,
+.sheet .report h3 {
+  margin: 18px 0 8px;
+}
+.sheet .reading ul {
+  margin: 6px 0 14px;
+  padding-left: 20px;
+  line-height: 1.7;
+}
+.sheet .reading li::marker {
+  color: var(--ink);
+}
+.sheet .report strong {
+  margin-left: 0;
+}
+.sheet .report > .bar {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 12px;
+}
+.sheet .report > strong {
+  font-size: 14px;
+}
+.sheet .report h3 {
+  margin-top: 4px;
+}
+.sheet .report .reading {
+  padding: 16px 20px;
+  background: var(--panel);
+  border-radius: 8px;
+}
+.sheet .reference .prose {
+  padding: 10px 0;
+}

@@ -1,3 +1,6 @@
+import { receive } from "./session";
+import { families, identity, designation, displayTitle } from "./identity";
+import { ArticleDialog } from "./ArticleDialog";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Bridge, Catalog, Snapshot, Theme } from "../desktop/service";
@@ -8,8 +11,8 @@ declare global {
   }
 }
 const api = window.gear;
-import image from "../resources/branding/gear42-vintage.png";
-const logo = <img src={image} alt="Gear42" />;
+import darkLogo from "../resources/branding/gear42-dark.png";
+import lightLogo from "../resources/branding/gear42-light.png";
 function App() {
   const [catalogs, list] = useState<Catalog[]>([]),
     [c, set] = useState<Snapshot>(),
@@ -19,30 +22,47 @@ function App() {
     [left, L] = useState(true),
     [right, R] = useState(true),
     [mode, modal] = useState(""),
-    [draft, edit] = useState(""),
     [about, show] = useState(false),
     [language, lang] = useState("fr");
+  const theme = c?.theme ?? "dark";
+  const logo = (
+    <picture className="brand">
+      {theme === "system" && (
+        <source media="(prefers-color-scheme: light)" srcSet={lightLogo} />
+      )}
+      <img src={theme === "light" ? lightLogo : darkLogo} alt="Gear42" />
+    </picture>
+  );
   const en = (c?.locale ?? language) === "en",
     t = (fr: string, enText: string) => (en ? enText : fr);
   const rows =
-    c?.articles.filter(
-      (a) =>
-        !family ||
-        a.family_id === family ||
-        c.families.find((f) => f.id === a.family_id)?.parent_id === family,
-    ) ?? [];
+    c?.articles.filter((a) => {
+      const info = identity(c, a);
+      if (family === "archived") return info.archived;
+      if (info.archived) return false;
+      if (!family) return true;
+      return [info.family, ...info.secondary].some((i) =>
+        family === "audio" ? i !== 1 : family === families[i][0],
+      );
+    }) ?? [];
   const item = rows.find((a) => a.id === id) ?? rows[0];
-  const dirty = mode === "edit" && draft !== item?.name;
+
+  function openArticle(articleId: string) {
+    select(articleId);
+    void api.showArticle(articleId);
+  }
+
   useEffect(() => {
+    api.onState((state) => {
+      receive(state);
+      set(state.catalog);
+    });
     api.list().then(list);
     api.onAbout(() => show(true));
   }, []);
   useEffect(() => {
     document.documentElement.lang = en ? "en" : "fr";
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    if (dirty) window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty, en]);
+  }, [en]);
   async function apply(request: Promise<Snapshot>, reset = false) {
     try {
       const next = await request;
@@ -63,13 +83,6 @@ function App() {
       );
     }
   }
-  function close() {
-    if (
-      !dirty ||
-      confirm(t("Abandonner les modifications ?", "Discard changes?"))
-    )
-      modal("");
-  }
   const create = (
     <form
       onSubmit={(e) => {
@@ -89,7 +102,7 @@ function App() {
     </form>
   );
   return (
-    <main className={c?.theme ?? "dark"}>
+    <main className={theme}>
       <header>
         {logo}
         <select
@@ -166,17 +179,33 @@ function App() {
                 <button aria-pressed={!family} onClick={() => filter("")}>
                   {t("Toutes", "All")}
                 </button>
-                {c.families.map((f) => (
-                  <button
-                    aria-label={f[c.locale]}
-                    key={f.id}
-                    aria-pressed={family === f.id}
-                    onClick={() => filter(f.id)}
-                  >
-                    {f.parent_id ? "　↳ " : ""}
-                    {f[c.locale]}
-                  </button>
-                ))}
+                <button
+                  aria-pressed={family === "audio"}
+                  onClick={() => filter("audio")}
+                >
+                  {t("Sonorisation", "Sound")}
+                </button>
+                {[0, 2, 3, 1].map((i) => {
+                  const [key, fr, english] = families[i];
+                  const label = t(fr, english).split(" › ").at(-1);
+                  return (
+                    <button
+                      aria-label={label}
+                      key={key}
+                      aria-pressed={family === key}
+                      onClick={() => filter(key)}
+                    >
+                      {i === 1 ? "" : "　↳ "}
+                      {label}
+                    </button>
+                  );
+                })}
+                <button
+                  aria-pressed={family === "archived"}
+                  onClick={() => filter("archived")}
+                >
+                  {t("Archives", "Archived")}
+                </button>
                 <h3>Collections</h3>
                 <small>{t("Aucune collection", "No collections")}</small>
               </aside>
@@ -190,10 +219,10 @@ function App() {
                   key={a.id}
                   aria-pressed={item === a}
                   onClick={() => select(a.id)}
-                  onDoubleClick={() => modal("read")}
+                  onDoubleClick={() => openArticle(a.id)}
                 >
-                  <small>{a.code}</small>
-                  {a.name}
+                  <small>{identity(c, a).code}</small>
+                  {displayTitle(identity(c, a), designation(a), en)}
                 </button>
               ))}
             </section>
@@ -202,9 +231,14 @@ function App() {
                 <h3>{t("Inspecteur", "Inspector")}</h3>
                 {item && (
                   <>
-                    <small>{item.code}</small>
-                    <h2>{item.name}</h2>
-                    <button className="primary" onClick={() => modal("read")}>
+                    <small>{identity(c, item).code}</small>
+                    <h2>
+                      {displayTitle(identity(c, item), designation(item), en)}
+                    </h2>
+                    <button
+                      className="primary"
+                      onClick={() => openArticle(item.id)}
+                    >
                       {t("Consulter", "View")}
                     </button>
                   </>
@@ -214,69 +248,17 @@ function App() {
           </div>
         </>
       )}
-      {mode && (
-        <Dialog close={close}>
-          {mode === "new" ? (
-            <>
-              <h2>{t("Nouveau catalogue", "New catalog")}</h2>
-              {create}
-            </>
-          ) : (
-            item && (
-              <>
-                <small>{item.code}</small>
-                <h2>
-                  {mode === "read"
-                    ? t("Vue d’ensemble", "Overview")
-                    : t("Identification", "Identification")}
-                </h2>
-                {mode === "read" ? (
-                  <>
-                    <p>{item.name}</p>
-                    <button
-                      className="primary"
-                      onClick={() => {
-                        edit(item.name);
-                        modal("edit");
-                      }}
-                    >
-                      {t("Modifier", "Edit")}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <label>
-                      {t("Désignation", "Name")}{" "}
-                      <input
-                        maxLength={120}
-                        value={draft}
-                        onChange={(e) => edit(e.target.value)}
-                      />
-                    </label>
-                    <p>
-                      {dirty
-                        ? t("Modifications non enregistrées", "Unsaved changes")
-                        : ""}
-                    </p>
-                    <button
-                      className="primary"
-                      disabled={!draft.trim()}
-                      onClick={() => apply(api.rename(item.id, draft))}
-                    >
-                      {t("Enregistrer", "Save")}
-                    </button>
-                  </>
-                )}
-              </>
-            )
-          )}
+      {mode === "new" && (
+        <Dialog close={() => modal("")}>
+          <h2>{t("Nouveau catalogue", "New catalog")}</h2>
+          {create}
         </Dialog>
       )}
       {about && (
         <Dialog close={() => show(false)}>
           {logo}
           <h2>Gear42 — Don't PIMic!</h2>
-          <p>0.1.0 · Gérald Niel · GPL-3.0-or-later</p>
+          <p>0.2.0-dev.0 · Gérald Niel · GPL-3.0-or-later</p>
         </Dialog>
       )}
     </main>
@@ -308,4 +290,37 @@ function Dialog({
     </dialog>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+function ArticleWindow() {
+  const [catalog, set] = useState<Snapshot>(),
+    [id, select] = useState("");
+  useEffect(() => {
+    api.onState((state) => {
+      receive(state);
+      set(state.catalog);
+    });
+    api.current().then((state) => {
+      receive(state);
+      select(state.article!);
+      set(state.catalog);
+    });
+  }, []);
+  useEffect(() => {
+    if (catalog) document.documentElement.lang = catalog.locale;
+  }, [catalog]);
+  const item = catalog?.articles.find((a) => a.id === id);
+  return (
+    <main className={catalog?.theme ?? "dark"}>
+      {catalog && item && (
+        <ArticleDialog
+          catalog={catalog}
+          item={item}
+          close={() => window.close()}
+          saved={set}
+        />
+      )}
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(
+  location.hash === "#article" ? <ArticleWindow /> : <App />,
+);

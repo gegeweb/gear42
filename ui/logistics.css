@@ -1,0 +1,122 @@
+.freight {
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+}
+.freight-line,
+.freight-grid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.freight-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.freight small,
+.sheet .identity .exception {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 5px;
+}
+.freight .cards > div {
+  background: var(--field);
+  border-radius: 8px;
+  padding: 10px 14px;
+  display: grid;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.freight .cards b {
+  font-size: 17px;
+}
+.freight .cards small {
+  margin: 0;
+}
+.freight details {
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--panel);
+  padding: 0 15px;
+}
+.freight summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 13px 0;
+}
+.freight summary::marker,
+.freight .option button {
+  color: var(--ink);
+}
+.freight details > *:not(summary) {
+  margin-bottom: 13px;
+}
+.freight .controls {
+  align-items: end;
+  justify-content: start;
+}
+.freight .controls label:nth-child(2) {
+  flex: 1;
+}
+.sheet .freight label {
+  font-size: 13px;
+  display: block;
+}
+.sheet .freight input,
+.freight select,
+.freight button {
+  font-size: 14px;
+  padding: 7px 10px;
+}
+.sheet .freight input,
+.freight select {
+  height: 36px;
+  margin-top: 5px;
+  max-width: 100%;
+  width: 100%;
+  display: block;
+}
+.sheet .freight input[type="checkbox"] {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  vertical-align: middle;
+  accent-color: var(--accent);
+  margin: 0 8px 0 0;
+}
+.freight .controls input[type="number"] {
+  width: 100px;
+}
+.freight .dimensions .freight-line {
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+.freight .option > div {
+  flex: 1;
+}
+.freight table {
+  width: 100%;
+  font-size: 13px;
+  text-align: left;
+  border-collapse: collapse;
+}
+.freight th,
+.freight td {
+  padding: 5px;
+  border-bottom: 1px solid var(--rule);
+}
+.freight-info {
+  background: var(--selected);
+  padding: 12px;
+  border-radius: 8px;
+}
+@media (max-width: 720px) {
+  .freight-line {
+    flex-wrap: wrap;
+  }
+  .freight-grid {
+    grid-template-columns: 1fr;
+  }
+}

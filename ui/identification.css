@@ -1,0 +1,159 @@
+.sheet.article-sheet[open] {
+  height: min(710px, 92vh);
+}
+.sheet .feedback {
+  display: grid;
+  gap: 4px;
+}
+.sheet .demo-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+.sheet .identity {
+  font-size: 14px;
+}
+.identity .columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin: 12px 0 16px;
+}
+.sheet .identity label {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+}
+.sheet .identity input,
+.sheet .identity select {
+  margin: 6px 0 0;
+  padding: 8px 11px;
+  font-size: 14px;
+  height: 38px;
+  max-width: none;
+  width: 100%;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+}
+.sheet .identity select {
+  background-color: var(--field);
+}
+.sheet .identity input[readonly] {
+  background: transparent;
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+}
+.identity em,
+.identity summary:hover,
+.identity details[open] > summary {
+  color: var(--ink);
+  font-style: normal;
+}
+.identity small {
+  font-weight: 400;
+  font-size: 12px;
+}
+.identity label small {
+  float: right;
+}
+.identity details {
+  border-top: 1px solid var(--rule);
+  padding: 0 0 1px;
+}
+.identity summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 550;
+}
+.identity summary::marker {
+  color: var(--ink);
+}
+.identity summary small {
+  float: right;
+  background: var(--field);
+  padding: 1px 9px;
+  border-radius: 12px;
+}
+.identity details.minor {
+  border: none;
+}
+.identity .minor summary {
+  color: var(--muted);
+  font-weight: 450;
+  font-size: 12px;
+  padding: 7px 0 0;
+}
+.identity .minor[open] summary {
+  margin-bottom: 10px;
+}
+.identity .line,
+.identity .chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0 8px;
+}
+.sheet .identity .line input,
+.sheet .identity .line select {
+  margin: 0;
+  min-width: 0;
+}
+.sheet .identity .line select {
+  width: 160px;
+}
+.sheet .identity .line small {
+  min-width: 65px;
+}
+.identity .columns .line {
+  margin-bottom: 0;
+}
+.identity button {
+  font-size: 13px;
+  white-space: nowrap;
+  min-height: 36px;
+}
+.identity #itemCode + button {
+  font-size: 20px;
+  height: 38px;
+  color: var(--ink);
+}
+.identity .remove {
+  margin-left: auto;
+  font-size: 18px;
+}
+.identity .chips {
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.identity .chips label {
+  padding: 7px 10px;
+  background: var(--field);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.identity .chips label:has(:checked) {
+  background: var(--selected);
+}
+.sheet .identity input[type="checkbox"] {
+  display: inline-block;
+  width: 15px;
+  height: 15px;
+  vertical-align: middle;
+  accent-color: var(--accent);
+  margin: 0 7px 0 0;
+}
+.identity .record {
+  border-left: 2px solid var(--rule);
+  padding-left: 12px;
+}
+.identity details[open] {
+  padding-bottom: 12px;
+}
+.identity .minor[open] {
+  padding-bottom: 0;
+}
+.sheet .identity h3 {
+  margin: 12px 0;
+}
+.sheet .identity input[aria-invalid="true"] {
+  border-color: #e65943;
+}

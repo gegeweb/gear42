@@ -1,0 +1,105 @@
+.assoc {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+}
+.assoc-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.assoc-tools.top {
+  background: var(--panel);
+  padding: 12px;
+  border-radius: 10px;
+  gap: 15px;
+}
+.assoc-tools.top b {
+  font-size: 15px;
+}
+.assoc-tools.top span,
+.assoc small,
+.assoc code {
+  color: var(--muted);
+  font-size: 12px;
+}
+.assoc-tools.top span:last-of-type {
+  margin-right: auto;
+}
+.sheet .assoc :is(input, button, select) {
+  padding: 7px 10px;
+  margin: 0;
+  font-size: 13px;
+  min-width: 0;
+}
+.sheet .assoc input:not([type="checkbox"]) {
+  flex: 1;
+  min-width: 150px;
+}
+.sheet .assoc input[type="checkbox"] {
+  display: inline-block;
+  width: auto;
+  accent-color: var(--accent);
+  margin-right: 6px;
+}
+.assoc-detail {
+  display: grid;
+  gap: 11px;
+  background: var(--panel);
+  border-left: 3px solid var(--accent);
+  padding: 14px;
+}
+.assoc-detail > select {
+  max-width: 100%;
+}
+.assoc-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.sheet .assoc-fields :is(input, select) {
+  display: block;
+  width: 100%;
+  max-width: none;
+  margin-top: 5px;
+}
+.assoc-group {
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.sheet .assoc-title {
+  width: 100%;
+  background: var(--panel);
+  font-weight: 600;
+  padding: 11px 14px;
+}
+.assoc-title small {
+  margin-left: auto;
+}
+.assoc-row {
+  display: grid;
+  grid-template-columns: 90px minmax(140px, 1.4fr) 1fr 1fr 32px;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--rule);
+  padding: 5px 12px;
+}
+.assoc-row button {
+  background: transparent;
+  text-align: left;
+}
+.assoc-row .assoc-name {
+  font-weight: 600;
+}
+.assoc-name:hover,
+.assoc-title[aria-expanded="true"] {
+  color: var(--ink);
+}
+.assoc-group > button:not(.assoc-title) {
+  margin: 8px 12px;
+}
+.assoc summary {
+  cursor: pointer;
+}

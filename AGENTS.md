@@ -1,6 +1,6 @@
 # Reprise de Gear42
 
-Lire README.md, docs/conception.md et ROADMAP.md avant de commencer. Dialoguer et documenter en français, coder en anglais. Conserver les choix validés et distinguer les propositions. Mettre à jour la documentation et tester chaque incrément. Le logo vintage est validé tel quel pour le moment. Afficher « Gear42 — Don't PIMic! » dans À propos.
+Lire README.md, docs/conception.md et ROADMAP.md avant de commencer. Dialoguer et documenter en français, coder en anglais. Conserver les choix validés et distinguer les propositions. Mettre à jour la documentation et tester chaque incrément. Utiliser les logos originaux à roue dentée gear42-dark.png et gear42-light.png selon le thème effectif. Conserver le logo vintage en archive. Afficher « Gear42 — Don't PIMic! » dans À propos.
 
 Travailler sur le dépôt local. Ne pas publier de dépôt ou de données sans demande. Conserver les bases, médias utilisateur, secrets et exports hors de Git. Utiliser des données fictives ou les exemples du dossier en démonstration. Isoler Electron, les services métier et les adaptateurs de données. Le rendu ne manipule ni fichiers ni SQL directement. Prévoir des migrations versionnées et des tests de non-régression.
 
