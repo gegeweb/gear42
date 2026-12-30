@@ -1,3 +1,4 @@
+import { mergeSession } from "./history";
 import { app, BrowserWindow, Menu, ipcMain, dialog, screen } from "electron";
 import { join } from "node:path";
 import { SQLite } from "./sqlite";
@@ -138,17 +139,57 @@ app.whenReady().then(() => {
     const sheet = sheetFor(e);
     return state(sheet.db, sheet.article);
   });
-  ipcMain.handle("commit", (e, version, demo, data) => {
+  ipcMain.handle("history", (e) => {
+    const sheet = sheetFor(e);
+    return sheet.db.history(sheet.article);
+  });
+  ipcMain.handle("restore", (e, request) => {
+    const { db, article } = sheetFor(e);
+    const current = db.read().articles.find((a) => a.id === article)!;
+    new Service(db).update(article, {
+      ...current,
+      revision: request.revision,
+      restore: request,
+    });
+    const result = state(db, article);
+    notify(result);
+    return result;
+  });
+  ipcMain.handle("commit", (e, version, demo, data, previous) => {
     const { db, catalog, article } = sheetFor(e);
-    if (version !== (sessions.get(catalog)?.version ?? 0))
-      throw Error("Stale draft");
+    const latest = sessions.get(catalog) ?? { version: 0, demo: {} };
+    if (version !== latest.version) {
+      if (!previous || version > latest.version) throw Error("Stale draft");
+      demo = mergeSession(previous, demo, latest.demo);
+    }
     if (data) new Service(db).update(article, data);
-    sessions.set(catalog, { version: version + 1, demo });
+    sessions.set(catalog, { version: latest.version + 1, demo });
     const snapshot = state(db);
     notify(snapshot, e.sender);
     return snapshot;
   });
   const file = join(__dirname, "../web/index.html");
+  ipcMain.handle("search", (e, query) => {
+    if (e.senderFrame !== page.mainFrame || !active || query.catalog !== active)
+      throw Error("Forbidden");
+    return service.search(query);
+  });
+  ipcMain.handle("rebuildSearch", (e, id) => {
+    if (e.senderFrame !== page.mainFrame || !active || id !== active)
+      throw Error("Forbidden");
+    service.rebuildSearch(id);
+  });
+  ipcMain.handle("articleAction", (e, action) => {
+    if (
+      e.senderFrame !== page.mainFrame ||
+      !active ||
+      action.catalog !== active
+    )
+      throw Error("Forbidden");
+    const result = service.articleAction(action);
+    notify(state(repo));
+    return result;
+  });
   ipcMain.handle("showArticle", (e, article: string) => {
     if (
       e.senderFrame !== page.mainFrame ||
@@ -188,7 +229,13 @@ app.whenReady().then(() => {
     });
     child.loadFile(file, { hash: "article" });
   });
-  for (const key of ["list", "create", "open", "preferences"] as const) {
+  for (const key of [
+    "list",
+    "create",
+    "open",
+    "preferences",
+    "manage",
+  ] as const) {
     ipcMain.handle(key, (e, ...args) => {
       if (e.senderFrame !== page.mainFrame) throw Error("Forbidden");
       const result = Reflect.apply(service[key], service, args);

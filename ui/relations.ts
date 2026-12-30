@@ -2,6 +2,7 @@ import type { Snapshot } from "../desktop/service";
 import { packages } from "./freight";
 import {
   identity,
+  speakerDemo,
   designation,
   displayTitle,
   commitIdentity,
@@ -130,7 +131,7 @@ const sessions = new Map<string, Session>();
 export function relations(c: Snapshot): Session {
   const cached = sessions.get(c.id);
   if (cached) return cached;
-  const x = c.articles.find((a) => a.code === "DEMO-001")?.id;
+  const x = c.articles.find(speakerDemo)?.id;
   const links: Relation[] = x
     ? [
         { ...makeLink("bracket", x, "ACC-01", 0, 1, 1), publish: true },
@@ -231,7 +232,7 @@ export function saveLinks(
   for (const a of c.articles) {
     if (a.id === id || !affected.has(a.id)) continue;
     const old = identity(c, a);
-    if (old.review === 2) commitIdentity(c, a, old, { ...old, review: 1 });
+    if (old.review === 2) commitIdentity(c, a, { ...old, review: 1 });
   }
 }
 

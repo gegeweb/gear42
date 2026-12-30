@@ -11,9 +11,9 @@ Catalogue de références techniques pour les métiers du spectacle, y compris l
 
 ## État du projet
 
-Prototype 0.1.0 validé et conservé dans le commit local `8eee3ea`. Version en cours de développement 0.2.0-dev.0. Voir le [dossier technique](docs/architecture.md). Voir [les choix fonctionnels](docs/conception.md) et [les étapes de développement](ROADMAP.md).
+**Version locale 0.2.0** — Gestion des articles et des référentiels, présentation multilingue, historique, restauration, recherche et filtres. Les catalogues utilisent le schéma SQLite 3. Voir le [dossier technique](docs/architecture.md). Voir [les choix fonctionnels](docs/conception.md) et [les étapes de développement](ROADMAP.md).
 
-**Limite de la démonstration** — après redémarrage, un poids modifié peut être conservé alors que le code et le statut de validation reprennent leurs valeurs initiales. Utiliser des données fictives. Voir la [revue des six onglets](docs/revue-0.2.md).
+**Démonstration** — Utiliser des données fictives. L’identification est persistante. Les limites des autres onglets sont précisées ci-dessous.
 
 ## Licences retenues
 
@@ -32,23 +32,49 @@ Sur une installation neuve, prévoir Node 24 et npm 11, puis exécuter `npm ci` 
 
 Créer un catalogue de démonstration ou choisir un catalogue existant. Double-cliquer sur une référence puis choisir Modifier. La fiche permet de modifier la désignation, la description, l’impédance et le poids net. Enregistrer revient à la consultation. Les onglets vides sont masqués en lecture. Les données restent dans le sous-dossier catalogs du répertoire userData d’Electron. Chaque nouveau catalogue démarre en français et en thème sombre.
 
+## Gérer les articles depuis le catalogue
+
+Choisir une famille puis **+ Article**. Renseigner la désignation française et vérifier la famille principale. Le code suit le masque du catalogue jusqu’à une saisie manuelle. « Régénérer » réactive l’aperçu automatique. « Créer et ouvrir » attribue la référence définitive et ouvre la nouvelle fiche en brouillon dans sa propre fenêtre. Pour modifier une fiche existante, double-cliquer sur sa ligne puis choisir « Modifier ».
+
+**Dupliquer** reprend les champs de base dans un formulaire modifiable. Choisir les données complémentaires à conserver. Les identifiants, les alias, les SKU, les références externes, les symboles, les validations et l’historique restent propres à la source. Le commentaire interne est décoché par défaut. Les traductions copiées sont à confirmer. Les usages communs restent liés et les usages locaux sont indépendants.
+
+**Archiver** agit sur la fiche courante ou sur les lignes cochées après confirmation. Pour inverser l’opération, ouvrir « Archives », sélectionner les fiches et choisir « Désarchiver ». Les codes restent réservés.
+
+## Recherche et filtres du catalogue
+
+Utiliser **⌘F** puis saisir un ou plusieurs débuts de mots. Chaque mot doit correspondre à la même fiche. La recherche ignore la casse et les accents latins. Elle couvre les désignations FR/EN, la marque, le modèle, la référence interne, les codes et alias, les SKU actuels et anciens et les références externes. Le code courant reste affiché. Les anciens SKU sont signalés avec leur période.
+
+**Code-barres / QR** recherche le contenu exact, avec un format facultatif. En présence de plusieurs fiches, choisir la bonne ligne. Aucune adresse lue n’est ouverte.
+
+**Filtres** combine la famille et ses descendants, la marque, la nature, les deux statuts, le mot-clé, la source externe et le périmètre actif ou archivé. Le classement secondaire est inclus sauf si « Famille principale uniquement » est coché. Le tri propose aussi le code, la désignation ou la référence interne. « Réinitialiser » revient à toutes les fiches non archivées. « Reconstruire l’index » recalcule les termes sans créer de révisions.
+
 ## Vérifications sur macOS arm64
 
 - `npm test` compile TypeScript et teste SQLite sur disque, les préférences, les saisies invalides et le refus d’une version future.
 - `npm run build` compile le prototype et regroupe les ressources avec Vite.
+- `npm run test:ui:search` vérifie la recherche, les filtres, la lecture exacte d’un QR et le passage aux archives dans un profil temporaire.
+- `npm run test:ui:items` vérifie la gestion des articles depuis la fenêtre principale dans un profil temporaire.
 - `npm run test:ui` reconstruit puis ouvre Electron avec un profil temporaire. Le parcours vérifié couvre deux catalogues, le filtre Enceintes, le double-clic, la modification, le passage en anglais et au thème clair, la signature et le retour au premier catalogue.
 
 Le test graphique couvre également le brouillon partagé entre onglets, les mesures en français et anglais, la confirmation d’abandon et les onglets vides. Le test vérifie aussi le logo à roue dentée sur l’accueil, dans la barre principale et dans À propos, ainsi que son adaptation au thème système simulé.
 
-**Compatibilité** — L’ouverture d’un catalogue 0.1.0 en 0.2.0-dev.0 fait passer sa base au schéma 2. La 0.1.0 ne pourra plus ouvrir cette base. Pour conserver un exemplaire compatible, copier le dossier du catalogue, application fermée, avant ouverture. Pour découvrir tous les champs préremplis, créer une nouvelle démo et consulter la X8.
+**Compatibilité** — La première ouverture d’un catalogue de schéma 1 ou 2 le migre vers le schéma 3. Fermer les autres instances au préalable. Une sauvegarde complète est conservée dans un dossier voisin caché `.migration-…/backup`. Les anciennes versions de Gear42 nécessitent cette copie. Voir les [contrôles et la reprise](docs/migration-0.2.md).
 
 ## Essayer la maquette Identification
 
-Dans un catalogue de démonstration, ouvrir la X8 par double-clic puis choisir « Modifier ». La désignation française, la description, l’impédance et le poids net sont enregistrés dans SQLite. Les autres contrôles d’Identification utilisent des exemples en mémoire, distincts pour chaque article et catalogue. Enregistrer conserve ces exemples jusqu’à la fermeture de Gear42. Annuler abandonne le brouillon.
+Dans une nouvelle démonstration, ouvrir la X8 puis choisir « Modifier ». Enregistrer conserve les champs d’Identification dans SQLite, y compris les classements, les références et les statuts. Annuler abandonne le brouillon. La X8 validée est un exemple réservé aux nouvelles démos. Les articles migrés arrivent en brouillon.
 
-Essayer de changer le modèle, de régénérer le code avec la flèche circulaire et d’ouvrir les rubriques en bas du formulaire. Le sélecteur de familles, les marques suggérées, les mots-clés, les sources et la langue de référence française sont prédéfinis pour cette démonstration. La simulation des codes-barres et QR montre le format et la valeur, sans produire d’image.
+## Référentiels du catalogue
 
-Le masque de démonstration combine les codes de famille et de marque avec le modèle ou la référence interne. Les historiques, les contrôles de doublons et les transitions de validation illustrent le parcours. La recherche par alias, les contrôles complets des SKU, la gestion des référentiels et la publication restent à développer.
+Depuis la fenêtre principale, ouvrir **Référentiels** pour gérer les familles, les marques, les mots-clés, les sources externes et le masque de code. Les noms français servent de repli aux libellés anglais absents. Les modifications partagées affichent les fiches concernées avant confirmation.
+
+Le masque initial `{ref}` accepte aussi `{family}`, `{brand}` et `{model}`. Par exemple, avec les codes courts ENC et LA, `{family}-{brand}-{model}` produit `ENC-LA-X8`. Dans Identification, utiliser la flèche circulaire puis enregistrer pour appliquer le nouveau code. Un composant manquant permet toujours une saisie manuelle. Les anciens codes restent réservés. La simulation des codes-barres et QR montre le format et la valeur sans produire d’image.
+
+## Validation et journal de la fiche
+
+Dans Identification, choisir « Validé » après avoir renseigné la marque et le SKU ou justifié leur absence. Compléter le poids et les dimensions de transport dans Logistique pour les articles physiques. Les immatériels sont dispensés de ces mesures. Pour un ensemble réparti, indiquer le motif. Une modification significative impose « À vérifier ». Une note interne seule conserve la validation.
+
+Depuis chaque onglet, ouvrir **Journal · R…** pour consulter une révision, filtrer les opérations ou comparer deux états. Pour restaurer des valeurs, terminer l’édition, choisir une source antérieure et la révision actuelle, cocher les champs puis saisir un motif. La restauration crée une révision supplémentaire. En cas de conflit, **Comparer** permet de choisir les valeurs du brouillon à reprendre avant un nouvel enregistrement.
 
 ## Essayer la maquette Présentation
 
@@ -56,7 +82,9 @@ Créer un catalogue de démonstration et ouvrir la X8, puis choisir Modifier et 
 
 « + Propriété » insère une valeur obligatoire ou une mention conditionnelle entre parenthèses. Vider le poids dans Logistique ou l’impédance dans Technique, puis revenir à Présentation et choisir Aperçu public. L’aperçu indique les blocages et les replis. Il ne génère aucun fichier. Les boutons ↑ et ↓ changent l’ordre des usages. Le commentaire interne est accessible en consultation et exclu de l’aperçu public.
 
-**Persistance de cette maquette** — dans Présentation, seul le texte brut de la description détaillée française modifiée est conservé dans SQLite (limite actuelle de 4 000 caractères). Les propriétés insérées y sont converties en texte lors de cet enregistrement. La mise en forme, les liens dynamiques, les textes courts, les traductions, les usages et les commentaires internes restent en mémoire par article et catalogue jusqu’à la fermeture de l’application. Utiliser des exemples fictifs. Le collage importe le texte brut.
+**Enregistrement local** — SQLite conserve les descriptions FR et EN, leur mise en forme, les liens, les champs dynamiques, les états de traduction, les usages ordonnés et le commentaire interne. Modifier le français conserve la traduction existante et signale les contenus à actualiser. Le collage importe le texte brut.
+
+Dans « Applications et usages », cocher « Commun » à l’ajout pour partager un usage dans le catalogue. Le crayon modifie l’entrée commune après confirmation des fiches concernées. Le bouton ⧉ crée une copie propre à la fiche, au même rang.
 
 ## Essayer la maquette Technique
 
@@ -72,7 +100,7 @@ Ouvrir la X8 puis Logistique. Comparer les résultats pour huit et sept unités.
 
 Pour simuler une licence, ouvrir le second article de démonstration puis Modifier et choisir Immatériel dans Identification. Dans Logistique, saisir une valeur et sélectionner la X8 comme article associé. Pour une nouvelle validation, renseigner marque et SKU ou leurs motifs de dispense.
 
-Dans cet onglet, seul le poids est conservé dans SQLite. Nature, dispenses, valeurs, devises, liens, cotes et données douanières restent en mémoire par article et catalogue. La devise par défaut est EUR. Aucune conversion ni production de carnet ATA. Voir le [périmètre détaillé](docs/fiche-logistique.md).
+Dans cet onglet, la nature, le poids, les dimensions de transport et la justification de répartition sont conservés dans SQLite. Valeurs, devises, liens, autres cotes et données douanières restent en mémoire par article et catalogue. La devise par défaut est EUR. Aucune conversion ni production de carnet ATA. Voir le [périmètre détaillé](docs/fiche-logistique.md).
 
 ## Essayer la maquette Associations
 

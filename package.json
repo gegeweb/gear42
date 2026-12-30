@@ -1,7 +1,7 @@
 {
   "name": "gear42",
   "productName": "Gear42",
-  "version": "0.2.0-dev.0",
+  "version": "0.2.0",
   "private": true,
   "author": "Gérald Niel",
   "license": "GPL-3.0-or-later",
@@ -9,7 +9,9 @@
   "scripts": {
     "build": "tsc && vite build --base=./ --outDir dist/web",
     "start": "npm run build && electron .",
-    "test": "tsc && node --test tests/catalog.cjs",
+    "test": "tsc && node --test tests/catalog.cjs tests/catalog-items.cjs tests/migration.cjs tests/registry.cjs tests/presentation.cjs tests/history.cjs tests/search.cjs tests/schema-v3.cjs",
+    "test:ui:search": "npm run build && node tests/search-window.cjs",
+    "test:ui:items": "npm run build && node tests/catalog-items-window.cjs",
     "test:ui": "npm run build && node tests/window.cjs"
   },
   "dependencies": {

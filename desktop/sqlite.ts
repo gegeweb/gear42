@@ -1,3 +1,13 @@
+import { search, rebuildSearch } from "./search-sqlite";
+import type { SearchQuery } from "./search";
+import { applyArticleAction } from "./catalog-items";
+import type { ArticleAction } from "./service";
+import { history } from "./journal";
+import { library } from "./presentation-store";
+import { directory, token, editDirectory } from "./registry";
+import type { Edit } from "./directory";
+import { upgrade, populate, addDetails } from "./migration";
+import { articles, families, save } from "./identification";
 import { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
@@ -5,7 +15,9 @@ import { join } from "node:path";
 import type { Details, Repository, Snapshot, Locale, Theme } from "./service";
 function connect(path: string, readOnly = false) {
   const db = new DatabaseSync(path, { readOnly });
-  db.exec("PRAGMA foreign_keys=ON");
+  db.exec(
+    "PRAGMA foreign_keys=ON;PRAGMA recursive_triggers=ON;PRAGMA busy_timeout=1200",
+  );
   return db;
 }
 function version(db: DatabaseSync) {
@@ -38,12 +50,6 @@ function migrate(db: DatabaseSync, name: string) {
     db.exec("ROLLBACK");
     throw error;
   }
-}
-function addDetails(db: DatabaseSync) {
-  db.exec(`ALTER TABLE article ADD COLUMN description TEXT NOT NULL DEFAULT '';
- ALTER TABLE article ADD COLUMN impedance REAL CHECK(impedance>=0);
- ALTER TABLE article ADD COLUMN net_kg REAL CHECK(net_kg>=0);
- PRAGMA user_version=2;`);
 }
 export class SQLite implements Repository {
   private db?: DatabaseSync;
@@ -81,43 +87,67 @@ export class SQLite implements Repository {
     mkdirSync(join(this.root, id));
     mkdirSync(join(this.root, id, "media"));
     const db = connect(this.path(id));
+    const seed = connect(":memory:");
     try {
-      migrate(db, name);
+      migrate(seed, name);
+      populate(db, seed, true);
     } finally {
+      seed.close();
       db.close();
     }
     return id;
   }
   open(id: string) {
+    upgrade(this.path(id));
     const db = connect(this.path(id));
-    try {
-      if (version(db) === 1) {
-        db.exec("BEGIN IMMEDIATE");
-        addDetails(db);
-        db.exec("COMMIT");
-      }
-      if (version(db) !== 2) throw Error("Unsupported schema");
-    } catch (error) {
-      db.close();
-      throw error;
-    }
     this.close();
     this.db = db;
     this.id = id;
   }
   read() {
     const db = this.db!;
+    const dir = directory(db);
     return {
+      nextReference: String(
+        db.prepare("SELECT next_ref FROM catalog").get()!.next_ref,
+      ).padStart(6, "0"),
+      library: library(db),
+      directory: dir,
+      token: token(db, dir),
       id: this.id,
       ...db.prepare("SELECT name,locale,theme FROM catalog").get(),
-      families: db.prepare("SELECT * FROM family").all(),
-      articles: db.prepare("SELECT * FROM article ORDER BY code").all(),
+      families: families(db),
+      articles: articles(db),
     } as unknown as Snapshot;
   }
+  search(query: SearchQuery) {
+    if (query.catalog !== this.id) throw Error("Wrong catalog");
+    return search(this.db!, query);
+  }
+  rebuildSearch(catalog: string) {
+    if (catalog !== this.id) throw Error("Wrong catalog");
+    rebuildSearch(this.db!);
+  }
+  articleAction(action: ArticleAction) {
+    if (action.catalog !== this.id) throw Error("Wrong catalog");
+    return applyArticleAction(this.db!, action);
+  }
+  manage(edit: Edit) {
+    if (edit.catalog !== this.id) throw Error("Wrong catalog");
+    editDirectory(this.db!, edit);
+  }
+  history(id: string) {
+    return history(this.db!, id);
+  }
   update(id: string, data: Details) {
-    this.db!.prepare(
-      "UPDATE article SET name=?,description=?,impedance=?,net_kg=? WHERE id=?",
-    ).run(data.name, data.description, data.impedance, data.net_kg, id);
+    const db = this.db!;
+    const write = () => save(db, id, data, () => token(db, directory(db)));
+    try {
+      write();
+    } catch (error) {
+      if ((error as { errcode?: number }).errcode !== 5) throw error;
+      write();
+    }
   }
   preferences(locale: Locale, theme: Theme) {
     this.db!.prepare("UPDATE catalog SET locale=?,theme=?").run(locale, theme);

@@ -1,13 +1,12 @@
+import {
+  articleCode,
+  ordered,
+  pathLabel,
+  type Directory,
+} from "../desktop/directory";
 import { kinds } from "./freight";
 import React from "react";
-import {
-  families,
-  keywords,
-  reviews,
-  lifecycle,
-  type Identity,
-  type Translate,
-} from "./identity";
+import { reviews, lifecycle, type Identity, type Translate } from "./identity";
 import "./identification.css";
 function replace<T>(rows: T[], index: number, value: T) {
   return rows.map((row, i) => (i === index ? value : row));
@@ -16,6 +15,8 @@ function without<T>(rows: T[], index: number) {
   return rows.filter((_, i) => i !== index);
 }
 export function Identification({
+  directory,
+  markGenerated,
   d,
   update,
   name,
@@ -23,6 +24,8 @@ export function Identification({
   t,
   review,
 }: {
+  directory: Directory;
+  markGenerated: (v: boolean) => void;
   d: Identity;
   update: (d: Identity) => void;
   name: string;
@@ -30,28 +33,49 @@ export function Identification({
   t: Translate;
   review: boolean;
 }) {
+  const english = t("fr", "en") === "en";
+  const families = ordered(directory.family, english);
+  const has = (tags: string[], system: string) =>
+    directory.keyword.some((k) => k.system === system && tags.includes(k.id));
+  const [missing, setMissing] = React.useState("");
+  const [query, search] = React.useState("");
   const patch = (part: Partial<Identity>) => {
     const next = { ...d, ...part };
     for (const key of ["brandReason", "skuReason"] as const) {
       if (
-        (next[key] === "generic" && !next.tags.includes(0)) ||
-        (next[key] === "internal" && !next.tags.includes(1))
-      )
+        (next[key] === "generic" && !has(next.tags, "generic")) ||
+        (next[key] === "internal" && !has(next.tags, "in_house"))
+      ) {
+        if (
+          !confirm(
+            t(
+              "Retirer aussi la justification liée à ce mot-clé ?",
+              "Also remove the exemption linked to this keyword?",
+            ),
+          )
+        )
+          return;
         next[key] = "";
+      }
     }
+    if ("brandId" in part || "family" in part || "model" in part)
+      setMissing("");
     update(next);
   };
-  const familyName = (i: number) => t(families[i][1], families[i][2]);
+  const familyName = (id: string) => pathLabel(families, id, english);
   const label = (pair: string[]) => t(pair[0], pair[1]);
   const remove = (fn: () => void) => (
     <button className="remove" aria-label={t("Retirer", "Remove")} onClick={fn}>
       ×
     </button>
   );
-  function checks(key: "tags" | "secondary", options: string[]) {
+  function checks(
+    key: "tags" | "secondary",
+    options: { id: string; text: string }[],
+  ) {
     return (
       <div className="chips">
-        {options.map((text, i) =>
+        {options.map(({ text, id: i }) =>
           key === "secondary" && i === d.family ? null : (
             <label key={i}>
               <input
@@ -88,12 +112,12 @@ export function Identification({
             <option value="">
               {t("Inconnu · à compléter", "Unknown · incomplete")}
             </option>
-            {d.tags.includes(0) && (
+            {has(d.tags, "generic") && (
               <option value="generic">
                 {t("Sans objet · générique", "N/A · generic")}
               </option>
             )}
-            {d.tags.includes(1) && (
+            {has(d.tags, "in_house") && (
               <option value="internal">
                 {t("Sans objet · fabrication interne", "N/A · in-house")}
               </option>
@@ -112,14 +136,14 @@ export function Identification({
     );
   }
   function regenerate() {
-    const brand = d.brand.trim() === "L-Acoustics" ? "LA" : d.brand.trim();
-    patch({
-      code: [families[d.family][0], brand, d.model.trim() || d.reference]
-        .filter(Boolean)
-        .join("-")
-        .toUpperCase()
-        .replace(/\s+/g, "-"),
-    });
+    try {
+      const code = articleCode(directory, { ...d, kind: d.freight.kind });
+      patch({ code });
+      markGenerated(true);
+      setMissing("");
+    } catch (error) {
+      setMissing((error as Error).message);
+    }
   }
   return (
     <div className="identity">
@@ -192,7 +216,11 @@ export function Identification({
               id="itemCode"
               required
               value={d.code}
-              onChange={(e) => patch({ code: e.target.value })}
+              onChange={(e) => {
+                markGenerated(false);
+                setMissing("");
+                patch({ code: e.target.value });
+              }}
             />
             <button
               title={t("Régénérer le code", "Regenerate code")}
@@ -201,6 +229,12 @@ export function Identification({
               ↻
             </button>
           </div>
+          {missing && (
+            <small role="alert">
+              {t("Composant manquant", "Missing component")} ·{" "}
+              {"{" + missing + "}"}
+            </small>
+          )}
           <details className="minor">
             <summary>
               {t("Historique", "History")} ({d.history.length})
@@ -216,18 +250,25 @@ export function Identification({
         <div>
           <label>
             {t("Marque", "Brand")}
-            <input
-              list="brands"
-              value={d.brand}
-              onChange={(e) =>
-                patch({ brand: e.target.value, brandReason: "" })
-              }
-            />
-            <datalist id="brands">
-              {["L-Acoustics", "Yamaha", "Fender", "Shure"].map((v) => (
-                <option key={v}>{v}</option>
+            <select
+              value={d.brandId}
+              onChange={(e) => {
+                const b = directory.brand.find((b) => b.id === e.target.value);
+                patch({
+                  brandId: b?.id ?? "",
+                  brand: b?.name ?? "",
+                  brandReason: "",
+                });
+              }}
+            >
+              <option value="">—</option>
+              {directory.brand.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                  {b.short ? " · " + b.short : ""}
+                </option>
               ))}
-            </datalist>
+            </select>
           </label>
           {!d.brand.trim() && exception("brandReason")}
         </div>
@@ -282,21 +323,35 @@ export function Identification({
         </div>
         <label>
           {t("Famille principale", "Primary family")} <em>*</em>
+          <input
+            type="search"
+            aria-label={t("Filtrer les familles", "Filter families")}
+            placeholder={t("Filtrer les familles", "Filter families")}
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
           <select
+            aria-label={t("Famille principale", "Primary family")}
             value={d.family}
             onChange={(e) => {
-              const family = Number(e.target.value);
+              const family = e.target.value;
               patch({
                 family,
                 secondary: d.secondary.filter((v) => v !== family),
               });
             }}
           >
-            {families.map((_, i) => (
-              <option key={i} value={i}>
-                {familyName(i)}
-              </option>
-            ))}
+            {families
+              .filter(
+                (f) =>
+                  f.id === d.family ||
+                  familyName(f.id).toLowerCase().includes(query.toLowerCase()),
+              )
+              .map(({ id: i }) => (
+                <option key={i} value={i}>
+                  {familyName(i)}
+                </option>
+              ))}
           </select>
         </label>
       </div>
@@ -308,10 +363,16 @@ export function Identification({
         <h3>{t("Familles secondaires", "Secondary families")}</h3>
         {checks(
           "secondary",
-          families.map((_, i) => familyName(i)),
+          families.map(({ id }) => ({ id, text: familyName(id) })),
         )}
         <h3>{t("Mots-clés", "Keywords")}</h3>
-        {checks("tags", keywords.map(label))}
+        {checks(
+          "tags",
+          directory.keyword.map((k) => ({
+            id: k.id,
+            text: (english && k.en) || k.name,
+          })),
+        )}
       </details>
       <details>
         <summary>
@@ -372,8 +433,9 @@ export function Identification({
                     value={r.source}
                     onChange={(e) => change({ source: e.target.value })}
                   >
-                    <option>Studio 42</option>
-                    <option>Audio Pro</option>
+                    {directory.source.map((s) => (
+                      <option key={s.id}>{s.name}</option>
+                    ))}
                   </select>
                 </label>
                 <label>
@@ -414,12 +476,13 @@ export function Identification({
           );
         })}
         <button
+          disabled={!directory.source.length}
           onClick={() =>
             patch({
               refs: [
                 ...d.refs,
                 {
-                  source: "Studio 42",
+                  source: directory.source[0].name,
                   value: "",
                   url: "",
                   note: "",

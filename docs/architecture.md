@@ -127,7 +127,7 @@ Exemple de description contenant une référence de propriété fictive.
 
 Le champ référence la définition de propriété par UUID stable. Sa valeur, son unité et son libellé traduit restent dans le dictionnaire et les données de l’article. En 0.3, résoudre chaque référence pour l’article et la langue de sortie. Une modification de valeur suit la règle de revalidation technique sans réécrire les textes. Une valeur absente reste distincte de zéro ou faux.
 
-Le prototype utilise encore article.description en texte simple. Lors du raccordement, convertir le contenu existant en paragraphes de texte littéral en préservant les retours à la ligne. Ne jamais interpréter des accolades existantes comme des références. Valider à la lecture le type et la version du document. Préserver les données inconnues sans les réécrire avec perte.
+Le [convertisseur de l’éditeur](../ui/document.ts) transforme la mise en forme en blocs et conserve les UUID des propriétés. Le [contrat v1](../desktop/presentation.ts) valide les documents avant écriture et lecture. L’[adaptateur SQLite](../desktop/presentation-store.ts) écrit les contenus dans la transaction de la fiche. La projection texte reste disponible pour la compatibilité. La migration reprend chaque ligne de l’ancienne description comme texte littéral. Un document inconnu reste intact et bloque l’écriture de Présentation.
 
 ### Contrôle des champs dynamiques · Cible 0.3
 
@@ -173,3 +173,9 @@ Préparer la copie dans staging, vérifier son intégrité, réserver le contenu
 Le processus principal associe chaque fenêtre Electron non modale au couple catalogue et article. Il valide la provenance IPC, conserve une connexion SQLite dédiée à cette fiche et limite ses écritures persistantes à son propre article. Le catalogue principal conserve son sélecteur. Les fenêtres sont isolées du système de fichiers et utilisent le même preload en contexte isolé.
 
 Les exemples en mémoire sont partagés par catalogue pendant la session. Une révision de session protège les enregistrements simultanés. Les autres fenêtres du même catalogue reçoivent un instantané actualisé. Le brouillon de chaque fiche reste local. Une modification concurrente des associations affectant le brouillon peut imposer de reprendre l’édition. Ce mécanisme de démonstration ne remplace pas les futures transactions métier et habilitations. Aucun changement de schéma.
+
+## Cible 0.2.0 · Schéma 3
+
+Le [modèle relationnel détaillé](modele-0.2.md) consolide les propositions précédentes, notamment la réservation des codes, les révisions et le stockage des traductions. Le [DDL de référence](sql/catalog-v3.sql) initialise les bases vides. L’adaptateur utilise [la migration contrôlée](migration-0.2.md) pour les catalogues existants.
+
+Le [journal et les transactions](historisation-0.2.md) utilisent la révision durable de chaque fiche. Les usages partagés contrôlent les révisions des fiches liées. Le processus principal vérifie les [conditions de validation](../desktop/validation.ts) avant enregistrement. La session ne rapproche que les exemples en mémoire. Les notifications suivent la validation de la transaction.

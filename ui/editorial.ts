@@ -1,3 +1,11 @@
+import { html, structured, resolve } from "./document";
+export { token, fields as properties } from "./document";
+import type {
+  InternalNote,
+  Localized,
+  PresentationData,
+  StoredUsage,
+} from "../desktop/presentation";
 import type { Snapshot } from "../desktop/service";
 import type { Translate } from "./identity";
 
@@ -5,17 +13,27 @@ export type Language = "fr" | "en";
 export type Copy = {
   fr: string;
   en: string;
-  source: string;
+  source: string | null;
+  revision: number;
+  sourceRevision: number;
+  bind?: boolean;
   confirmed: boolean;
 };
 export function copy(fr: string, en = ""): Copy {
-  return { fr, en, source: fr, confirmed: !!en };
+  return {
+    fr,
+    en,
+    source: fr,
+    confirmed: !!en,
+    revision: 0,
+    sourceRevision: 0,
+  };
 }
 export function change(c: Copy, lang: Language, value: string): Copy {
   if (c[lang] === value) return c;
   return lang === "fr"
     ? { ...c, fr: value }
-    : { ...c, en: value, source: c.fr, confirmed: false };
+    : { ...c, en: value, source: c.fr, confirmed: false, bind: true };
 }
 export function status(c: Copy) {
   if (!c.en.trim()) return "missing";
@@ -29,14 +47,6 @@ export const states = {
   progress: ["En cours", "In progress"],
 };
 export type Usage = { id: string; shared: boolean; label: Copy };
-export const library: Usage[] = [
-  ["Retour de scène", "Stage monitoring"],
-  ["Diffusion de proximité", "Near-field sound reinforcement"],
-  ["Front-fill", "Front fill"],
-  ["Installation fixe", "Fixed installation"],
-  ["Chant", "Vocals"],
-  ["Prise de parole", "Speech"],
-].map(([fr, en], i) => ({ id: String(i), shared: true, label: copy(fr, en) }));
 export type Editorial = {
   short: Copy;
   detail: Copy;
@@ -44,23 +54,6 @@ export type Editorial = {
   uses: Usage[];
 };
 export type Measures = { impedance: number | null; net_kg: number | null };
-export const properties = {
-  impedance: ["Impédance", "Impedance", "Ω"],
-  net_kg: ["Poids net", "Net weight", "kg"],
-};
-export function token(key: keyof Measures, optional: boolean, lang: Language) {
-  const label = properties[key][lang === "fr" ? 0 : 1];
-  return (
-    '<span contenteditable="false" data-field="' +
-    key +
-    '" data-optional="' +
-    optional +
-    '">' +
-    (optional ? "◇ " : "") +
-    label +
-    "</span>"
-  );
-}
 export function escapeText(text: string) {
   const box = document.createElement("div");
   box.textContent = text;
@@ -77,66 +70,63 @@ export function plain(html: string) {
   node.querySelectorAll("div,p,li,h2,h3").forEach((el) => el.append("\n"));
   return node.textContent.trim();
 }
-export function resolve(html: string, lang: Language, values: Measures) {
-  const node = parse(html),
-    missing: string[] = [];
-  node.querySelectorAll<HTMLElement>("[data-field]").forEach((el) => {
-    const key = el.dataset.field as keyof Measures;
-    const [fr, en, unit] = properties[key],
-      n = values[key],
-      label = lang === "fr" ? fr : en;
-    const absent = n === null || !Number.isFinite(n);
-    if (absent && el.dataset.optional === "true") {
-      el.remove();
-      return;
-    }
-    if (absent) missing.push(label);
-    const value = absent
-      ? "[" + label + " ?]"
-      : n.toLocaleString(lang, { maximumSignificantDigits: 15 }) + " " + unit;
-    el.replaceWith(
-      el.dataset.optional === "true"
-        ? " (" + label + " · " + value + ")"
-        : value,
-    );
-  });
-  return { html: node.innerHTML, missing };
-}
-const memory = new Map<string, Editorial>();
-export function editorial(
-  key: string,
-  item: Snapshot["articles"][number],
-): Editorial {
-  const existing = memory.get(key);
-  if (existing) return existing;
-  const speaker = item.code === "DEMO-001";
-  const sample = speaker && !item.description;
-  const detail = sample
-    ? copy(
-        "La <b>X8</b> peut compléter la couverture d’une zone du public ou servir de retour de scène.<br>Impédance nominale de " +
-          token("impedance", false, "fr") +
-          token("net_kg", true, "fr") +
-          ".",
-        "The <b>X8</b> can cover part of the audience or serve as a stage monitor.<br>Nominal impedance of " +
-          token("impedance", false, "en") +
-          token("net_kg", true, "en") +
-          ".",
-      )
-    : copy(escapeText(item.description));
+function fromPair<T>(
+  p: Localized<T>,
+  render: (v: T, lang: Language) => string,
+): Copy {
+  const fr = render(p.fr, "fr");
   return {
-    detail,
-    short: speaker
-      ? copy(
-          "Enceinte coaxiale compacte pour la diffusion de proximité et les retours de scène.",
-          "Compact coaxial loudspeaker for near-field coverage and stage monitoring.",
-        )
-      : copy(""),
-    uses: speaker ? library.slice(0, 3) : [],
-    note: "",
+    ...p,
+    fr,
+    en: render(p.en, "en"),
+    source: p.sourceRevision === p.revision ? fr : null,
   };
 }
-export function storeEditorial(key: string, value: Editorial) {
-  memory.set(key, value);
+export function usage(u: StoredUsage): Usage {
+  return { ...u, label: fromPair(u.label, (v) => v) };
+}
+export function editorial(item: Snapshot["articles"][number]): Editorial {
+  const p = item.presentation;
+  return {
+    short: fromPair(p.short, (v) => v),
+    detail: fromPair(p.detail, html),
+    note: html(p.note, "fr"),
+    uses: p.uses.map(usage),
+  };
+}
+export function serialize(
+  d: Editorial,
+  original: PresentationData,
+): PresentationData {
+  function pair<T>(
+    c: Copy,
+    convert: (s: string, lang: Language) => T,
+  ): Localized<T> {
+    return {
+      fr: convert(c.fr, "fr"),
+      en: convert(c.en, "en"),
+      revision: c.revision,
+      sourceRevision: c.sourceRevision,
+      confirmed: c.confirmed,
+      bind: !!c.bind && c.source === c.fr,
+    };
+  }
+  const note = structured(d.note);
+  return {
+    short: pair(d.short, (v) => v),
+    detail: pair(d.detail, (v, lang) =>
+      v === html(original.detail[lang], lang)
+        ? original.detail[lang]
+        : structured(v),
+    ),
+    note:
+      d.note === html(original.note, "fr")
+        ? original.note
+        : note
+          ? ({ ...note, kind: "internalNote" } as InternalNote)
+          : null,
+    uses: d.uses.map((u) => ({ ...u, label: pair(u.label, (v) => v) })),
+  };
 }
 export function publicCopy(d: Editorial) {
   return JSON.stringify([
@@ -144,7 +134,13 @@ export function publicCopy(d: Editorial) {
     d.short.en,
     d.detail.fr,
     d.detail.en,
-    d.uses.map((u) => [u.id, u.label.fr, u.label.en]),
+    d.uses.map((u) => [
+      u.id,
+      u.label.fr,
+      u.label.en,
+      u.label.confirmed,
+      u.label.source,
+    ]),
   ]);
 }
 export function output(
@@ -172,5 +168,3 @@ export function output(
     .filter(Boolean);
   return { short, detail: rich.html, uses, missing: rich.missing, fallback };
 }
-
-export { memory as demoStore };

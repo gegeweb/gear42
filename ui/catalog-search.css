@@ -1,0 +1,63 @@
+.catalog-search {
+  padding: 0 12px 10px;
+}
+.query-bar,
+.scan-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.query-bar input {
+  flex: 1;
+  min-width: 120px;
+}
+.catalog-search :is(input, select, button) {
+  font-size: 14px;
+  padding: 8px 10px;
+}
+.query-bar [aria-pressed="true"],
+.query-bar [aria-expanded="true"] {
+  background: var(--selected);
+  color: var(--accent);
+}
+.filter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px 14px;
+  padding: 12px;
+  background: var(--panel);
+  border-radius: 8px;
+  margin-top: 8px;
+  max-height: 34vh;
+  overflow: auto;
+}
+.filter-grid label,
+.scan-bar label {
+  font-size: 13px;
+  color: var(--muted);
+}
+.filter-grid select {
+  margin-top: 4px;
+  display: block;
+  width: 100%;
+  max-width: none;
+}
+.filter-grid .primary-only {
+  grid-column: span 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.scan-bar {
+  padding-top: 8px;
+}
+.scan-bar select {
+  margin-left: 8px;
+}
+.catalog-row .match-info {
+  display: block;
+  color: var(--accent);
+  font-size: 12px;
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}

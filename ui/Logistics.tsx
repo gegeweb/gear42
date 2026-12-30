@@ -217,6 +217,23 @@ export function Logistics({
                 {t("Réparti entre plusieurs colis", "Split across packages")}
               </label>
             )}
+            {split &&
+              (editing ? (
+                <label>
+                  {t(
+                    "Justification de la répartition",
+                    "Reason for distribution",
+                  )}
+                  <input
+                    value={f.distributedReason}
+                    onChange={(e) =>
+                      patch({ distributedReason: e.target.value })
+                    }
+                  />
+                </label>
+              ) : (
+                <p>{f.distributedReason}</p>
+              ))}
             {!split &&
               dims(
                 "transport",

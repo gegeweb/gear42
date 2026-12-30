@@ -65,6 +65,21 @@ async function test() {
     await checkLogo("article", "dark");
     await w.locator("input").fill("Scène principale");
     await click("Créer la démo");
+    await click("Référentiels");
+    const directory = w.locator(".registry");
+    await directory.getByLabel("Libellé français").fill("Éclairage");
+    await directory.getByLabel("Code court").fill("LUM");
+    await directory.getByRole("button", { name: "Enregistrer" }).click();
+    await directory.getByText("Enregistré", { exact: true }).waitFor();
+    await directory.getByRole("button", { name: "Codes articles" }).click();
+    await directory
+      .getByLabel("Masque du catalogue")
+      .fill("{brand}-{model}-{ref}");
+    await directory.getByText(/LA-X8-000042/).waitFor();
+    await directory.getByRole("button", { name: "Enregistrer" }).click();
+    await directory.getByText("Enregistré", { exact: true }).waitFor();
+    await click("×");
+    await w.getByRole("button", { name: "Éclairage" }).waitFor();
     await click("Enceintes");
     await openSheet(() => catalog.locator("section button").dblclick());
     const preview = async (name) => {
@@ -122,7 +137,7 @@ async function test() {
     await field("Modèle").fill("X12");
     await w.locator("dialog").getByText("L-Acoustics X12").waitFor();
     await w.getByTitle("Régénérer le code").click();
-    assert.equal(await field("Code article").inputValue(), "ENC-LA-X12");
+    assert.equal(await field("Code article").inputValue(), "LA-X12-000001");
     await expand("Traductions");
     await field("English").fill("Test speaker");
     await expand("Classement");
@@ -131,8 +146,8 @@ async function test() {
     await expand("Références externes");
     await field("Obsolète").check();
     await expand("Codes-barres");
-    await click("+ Générer avec 000289");
-    assert.equal(await field("Valeur encodée").last().inputValue(), "000289");
+    await click("+ Générer avec 000001");
+    assert.equal(await field("Valeur encodée").last().inputValue(), "000001");
     await w
       .locator("#details")
       .evaluate((el) => (el.scrollTop = el.scrollHeight));
@@ -251,7 +266,9 @@ async function test() {
     await click("Confirmer");
     await click("FR · Français ★");
     await click("Monter 2");
-    await field("Sélectionner un usage").selectOption("3");
+    await field("Sélectionner un usage").selectOption({
+      label: "Installation fixe",
+    });
     await click("+ Usage libre");
     await field("Nouvel usage FR").fill("Test usage");
     await click("Ajouter");
@@ -376,6 +393,34 @@ async function test() {
       true,
     );
     await field("Code article").fill("ENC-42");
+    // Hold a competing writer until the bounded retry fails, then reuse the draft.
+    const catalogId = await catalog
+      .getByLabel("Catalogue", { exact: true })
+      .inputValue();
+    const path = require("node:path").join(
+      root,
+      "catalogs",
+      catalogId,
+      "catalog.sqlite",
+    );
+    assert.ok(require("node:fs").existsSync(path));
+    const lock = new (require("node:sqlite").DatabaseSync)(path);
+    try {
+      lock.exec("BEGIN IMMEDIATE");
+      const versions = lock.prepare(
+        "SELECT id, revision FROM article ORDER BY id",
+      );
+      const before = versions.all();
+      await w.getByRole("button", { name: "Enregistrer", exact: true }).click();
+      await w
+        .getByText("Échec de l’enregistrement", { exact: true })
+        .waitFor({ timeout: 8000 });
+      assert.equal(await field("Code article").inputValue(), "ENC-42");
+      assert.equal(await field("Désignation").inputValue(), "Test 42");
+      assert.deepEqual(versions.all(), before);
+    } finally {
+      lock.close();
+    }
     await click("Enregistrer");
     await w.getByText("Test description").waitFor();
     await tab("Logistique");
@@ -391,7 +436,7 @@ async function test() {
     await click("Fermer");
     await click("EN");
     await w.getByRole("button", { name: "View", exact: true }).waitFor();
-    await w.locator("select").last().selectOption("light");
+    await w.getByLabel("Theme", { exact: true }).selectOption("light");
     await w.locator("main.light").waitFor();
     await checkLogo("header", "light");
     await w.getByLabel("Theme").selectOption("system");
@@ -511,6 +556,11 @@ async function test() {
     await click("About");
     await checkLogo("dialog", "light");
     await w.getByText("Gear42 — Don't PIMic!").waitFor();
+    const { version, author, license } = require("../package.json");
+    assert.equal(await app.evaluate(({ app }) => app.getVersion()), version);
+    await w
+      .getByText(`${version} · ${author} · ${license}`, { exact: true })
+      .waitFor();
     await click("×");
     await click("+ Catalog");
     await w.locator("dialog input").fill("B");
@@ -600,12 +650,65 @@ async function test() {
     await click("Speakers");
     await click("View");
     await w.locator("#article-title").filter({ hasText: "Test 42" }).waitFor();
-    await w.getByText("Test description", { exact: true }).waitFor();
+    await w.locator(".reading .prose").filter({ hasText: "The X8" }).waitFor();
+    await expand("Internal note");
+    await w
+      .locator(".reading details b")
+      .filter({ hasText: /Vérifier les droits/ })
+      .waitFor();
     await w.getByText("13.75 kg", { exact: true }).waitFor();
+    await click("Edit");
+    assert.equal(await field("Item code").inputValue(), "ENC-42");
+    await expand(/^History/);
+    await w.locator("details code").filter({ hasText: "DEMO-001" }).waitFor();
+    await tab("Presentation");
+    await click("EN · English");
+    await w.getByText("Needs update", { exact: true }).waitFor();
+    await w.locator(".rich [data-field]").first().waitFor();
+    await click("FR · Français ★");
+    await w.getByText("Test description", { exact: true }).waitFor();
+    await click("Cancel");
+    await tab("Overview");
     console.log(
       "After restart",
       await w.locator(".summary dl").first().innerText(),
     );
+    await click("Item history");
+    const journal = w.locator("dialog.audit");
+    await journal.getByLabel("Source", { exact: true }).selectOption("1");
+    await journal.getByLabel("Net weight", { exact: true }).check();
+    const restore = journal.getByRole("button", { name: "Restore selection" });
+    assert.equal(await restore.isDisabled(), true);
+    await journal
+      .getByLabel("Restoration reason")
+      .fill("Test selective restore");
+    await restore.click();
+    await journal.waitFor({ state: "detached" });
+    await w.getByText("12 kg", { exact: true }).first().waitFor();
+    await w.locator("#article-title").filter({ hasText: "Test 42" }).waitFor();
+    await click("Item history");
+    await journal
+      .getByText(/Test selective restore/)
+      .first()
+      .waitFor();
+    await click("Close history");
+    await click("Edit");
+    await tab("Logistics");
+    await field("Net weight (kg)").fill("11.25");
+    await catalog.getByRole("button", { name: "Directories" }).click();
+    const registry = catalog.locator(".registry");
+    await registry.getByRole("button", { name: "Brands" }).click();
+    await registry.getByRole("button", { name: /L-Acoustics/ }).click();
+    await registry.getByLabel("Short code").fill("LA2");
+    catalog.once("dialog", (d) => d.accept());
+    await registry.getByRole("button", { name: "Save", exact: true }).click();
+    await registry.getByText("Saved", { exact: true }).waitFor();
+    await click("Compare draft");
+    await journal.getByLabel("Net weight", { exact: true }).check();
+    await click("Merge into draft");
+    assert.equal(await field("Net weight (kg)").inputValue(), "11.25");
+    await click("Save");
+    await w.getByText("11.25 kg", { exact: true }).first().waitFor();
     await click("Close");
     console.log("Electron UI OK");
   } finally {

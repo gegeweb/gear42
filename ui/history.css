@@ -1,0 +1,60 @@
+dialog.audit {
+  width: min(920px, 96vw);
+  max-height: 92vh;
+  color: var(--text);
+  border: 1px solid var(--field);
+  font-size: 14px;
+}
+.audit .audit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0;
+}
+.audit .audit-bar input {
+  flex: 1;
+  min-width: 0;
+}
+.audit .audit-list {
+  max-height: 20vh;
+  overflow: auto;
+  display: grid;
+  gap: 3px;
+}
+.audit .audit-list button {
+  text-align: left;
+  white-space: normal;
+}
+.audit small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.audit table {
+  table-layout: fixed;
+  border-collapse: collapse;
+  width: 100%;
+  margin: 12px 0;
+}
+.audit th,
+.audit td {
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding: 9px;
+  border: 1px solid var(--field);
+}
+.audit summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 12px;
+}
+.audit td.chosen,
+.audit .audit-list [aria-pressed="true"] {
+  background: var(--selected);
+}
+.audit input[type="checkbox"] {
+  width: auto;
+  margin-right: 6px;
+}

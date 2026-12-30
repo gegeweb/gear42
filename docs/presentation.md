@@ -121,10 +121,14 @@ En consultation, intégrer les descriptions et les usages dans Vue d’ensemble.
 - Modifier uniquement le commentaire interne. Vérifier que la fiche reste validée et qu’aucune version publique ne contient cette note.
 - Vérifier la conservation intégrale du texte existant lors du passage à deux descriptions.
 
-## Maquette interactive 0.2.0-dev.0 · Validée
+## Maquette interactive 0.2.0 · Validée
 
-Le [parcours de démonstration](../README.md#essayer-la-maquette-présentation) utilise le français comme langue de référence. Les documents enrichis de cette maquette restent en mémoire dans le format de l’éditeur Chromium. La persistance des documents structurés versionnés reste à raccorder. La sélection des usages partagés repose sur une liste bilingue prédéfinie. L’ordre se règle par les boutons de déplacement. Les usages personnalisés peuvent être traduits séparément.
+Le [parcours de démonstration](../README.md#essayer-la-maquette-présentation) utilise le français comme langue de référence. Les descriptions, traductions, usages et commentaires internes sont conservés dans le [schéma 3](presentation-0.2.md). Une nouvelle démo fournit six usages communs bilingues. Le référentiel est propre au catalogue. L’ordre se règle par les boutons de déplacement. Les usages personnalisés peuvent être traduits séparément.
 
 La simulation 0.3 résout l’impédance et le poids net de la fiche en cours. Les mentions facultatives utilisent un fragment prédéfini. La simulation 0.7 contrôle les contenus de Présentation d’une seule fiche et exclut le commentaire interne. Elle ne constitue pas un contrôle de toutes les rubriques du catalogue.
 
-Le test Electron couvre notamment la conservation du commentaire en gras après réouverture dans la session, la stabilité de la validation, les états linguistiques, la confirmation du repli, le blocage strict, le seuil de 250 caractères, l’ajout et le déplacement des usages, les valeurs absentes et zéro, ainsi que l’affichage en thème clair et sombre.
+Le test Electron couvre notamment la conservation du commentaire en gras après redémarrage, la stabilité de la validation, les états linguistiques, la confirmation du repli, le blocage strict, le seuil de 250 caractères, l’ajout et le déplacement des usages, les valeurs absentes et zéro, ainsi que l’affichage en thème clair et sombre.
+
+## Revue du schéma 3
+
+La [proposition de stockage de Présentation](presentation-0.2.md) détaille les six tables, les états calculés et la préparation des références dynamiques.

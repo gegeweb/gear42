@@ -2,7 +2,6 @@ import React, { useState } from "react";
 import {
   change,
   copy,
-  library,
   output,
   states,
   status,
@@ -77,6 +76,7 @@ export function Presentation(
     setLang: (l: Language) => void;
     update: (d: Editorial) => void;
     eligible: boolean;
+    library: Usage[];
   },
 ) {
   const { data: d, update, t, lang, setLang, values, eligible } = props;
@@ -96,12 +96,20 @@ export function Presentation(
       <div className="badge">
         <small className={state}>{t(fr, english)}</small>
         {save && c.en.trim() && state !== "ready" && (
-          <button onClick={() => save({ ...c, source: c.fr, confirmed: true })}>
+          <button
+            onClick={() =>
+              save({ ...c, source: c.fr, confirmed: true, bind: true })
+            }
+          >
             {t("Confirmer", "Confirm")}
           </button>
         )}
         {save && state === "ready" && (
-          <button onClick={() => save({ ...c, confirmed: false })}>
+          <button
+            onClick={() =>
+              save({ ...c, confirmed: false, bind: true, source: c.fr })
+            }
+          >
             {t("Reprendre", "Revise")}
           </button>
         )}
@@ -118,7 +126,9 @@ export function Presentation(
     patch({ uses });
   }
   const count = Array.from(d.short[lang]).length;
-  const available = library.filter((a) => !d.uses.some((u) => u.id === a.id));
+  const available = props.library.filter(
+    (a) => !d.uses.some((u) => u.id === a.id),
+  );
   const report = output(d, lang, values, t, true);
   const blocked =
     !eligible ||
@@ -129,6 +139,8 @@ export function Presentation(
     !blocked && (!report.fallback.length || confirmed === signature);
   const [adding, setAdding] = useState(false);
   const [custom, setCustom] = useState("");
+  const [shared, setShared] = useState(false);
+  const [editing, setEditing] = useState("");
   const add = (usage: Usage) => patch({ uses: [...d.uses, usage] });
   return (
     <div className="presentation">
@@ -286,8 +298,8 @@ export function Presentation(
                 >
                   ↓
                 </button>
-                {u.shared ? (
-                  <b>{u.label[lang]}</b>
+                {u.shared && editing !== u.id ? (
+                  <b>{u.label[lang] || u.label.fr}</b>
                 ) : (
                   <input
                     aria-label={t("Usage libre", "Custom use") + " " + (i + 1)}
@@ -300,7 +312,49 @@ export function Presentation(
                 )}
                 {badge(
                   u.label,
-                  u.shared ? undefined : (label) => updateUsage(i, label),
+                  u.shared && editing !== u.id
+                    ? undefined
+                    : (label) => updateUsage(i, label),
+                )}
+                {u.shared && (
+                  <>
+                    <button
+                      aria-label={
+                        t("Modifier l’usage commun", "Edit shared use") +
+                        " " +
+                        (i + 1)
+                      }
+                      onClick={() => setEditing(editing === u.id ? "" : u.id)}
+                    >
+                      {editing === u.id ? "✓" : "✎"}
+                    </button>
+                    <button
+                      title={t(
+                        "Personnaliser pour cette fiche",
+                        "Customize for this item",
+                      )}
+                      onClick={() => {
+                        const local = copy(u.label.fr, u.label.en);
+                        if (local.en) {
+                          local.bind = true;
+                          local.confirmed = status(u.label) === "ready";
+                        }
+                        patch({
+                          uses: d.uses.map((v) =>
+                            v === u
+                              ? {
+                                  id: crypto.randomUUID(),
+                                  shared: false,
+                                  label: local,
+                                }
+                              : v,
+                          ),
+                        });
+                      }}
+                    >
+                      ⧉
+                    </button>
+                  </>
                 )}
                 <small>
                   {u.shared
@@ -332,7 +386,7 @@ export function Presentation(
                 </option>
                 {available.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.label[lang]}
+                    {u.label[lang] || u.label.fr}
                   </option>
                 ))}
               </select>
@@ -349,6 +403,14 @@ export function Presentation(
                   value={custom}
                   onChange={(e) => setCustom(e.target.value)}
                 />
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={shared}
+                    onChange={(e) => setShared(e.target.checked)}
+                  />
+                  {t("Commun", "Shared")}
+                </label>
                 <button
                   disabled={
                     !custom.trim() ||
@@ -361,10 +423,11 @@ export function Presentation(
                   onClick={() => {
                     add({
                       id: crypto.randomUUID(),
-                      shared: false,
+                      shared,
                       label: copy(custom.trim()),
                     });
                     setCustom("");
+                    setShared(false);
                     setAdding(false);
                   }}
                 >

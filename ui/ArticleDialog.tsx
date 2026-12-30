@@ -1,3 +1,6 @@
+import { HistoryPanel } from "./HistoryPanel";
+import { combine, equal, type Field, type Saved } from "../desktop/history";
+import { pathLabel } from "../desktop/directory";
 import { snapshot, receive } from "./session";
 import { Illustration, MediaPanel } from "./MediaPanel";
 import { loadMedia, mediaStore, publicMedia } from "./media";
@@ -27,20 +30,19 @@ import { Presentation, Reading } from "./Presentation";
 import {
   editorial,
   publicCopy,
-  storeEditorial,
-  plain,
-  resolve,
+  serialize,
+  usage,
   type Language,
 } from "./editorial";
 import { Identification } from "./Identification";
 import {
   identity,
+  speakerDemo,
   designation,
   displayTitle,
   commitIdentity,
   issue,
   needsReview,
-  families,
   reviews,
 } from "./identity";
 import React, { useEffect, useState } from "react";
@@ -103,14 +105,19 @@ export function ArticleDialog({
     [busy, setBusy] = useState(false),
     [error, setError] = useState(false);
   const t = (fr: string, en: string) => (catalog.locale === "fr" ? fr : en);
-  const original = identity(catalog, item);
+  const [journal, showJournal] = useState(false);
+  const [start, setStart] = useState(item);
+  const baselineItem = editing ? start : item;
+  const original = identity(catalog, baselineItem);
+  const [generated, markGenerated] = useState(false);
+  const baseRevision = baselineItem.revision;
+  const hasTag = (system: string) =>
+    catalog.directory.keyword.some(
+      (k) => k.system === system && demo.tags.includes(k.id),
+    );
   const [demo, update] = useState(() => original);
   const key = catalog.id + "/" + item.id;
-  const revisions = technical(
-    key,
-    item.code === "DEMO-001",
-    fields(item).impedance,
-  );
+  const revisions = technical(key, speakerDemo(item), fields(item).impedance);
   const base = revisions.at(-1)!.sheet;
   const [tech, setTech] = useState(base),
     [fold, setFold] = useState<Record<number, boolean>>({}),
@@ -122,14 +129,16 @@ export function ArticleDialog({
     ([id, e]) =>
       e.pinned && e.level !== 3 && applicable(e) && effective(id, base),
   );
-  const initial = editorial(key, item);
+  const initial = editorial(baselineItem);
+  const library = catalog.library.map(usage);
+  const [changeId, setChangeId] = useState("");
   const [copy, setCopy] = useState(() => initial);
   const [lang, setLang] = useState<Language>(catalog.locale);
   const copyChanged = JSON.stringify(copy) !== JSON.stringify(initial);
   const important = publicCopy(initial) !== publicCopy(copy);
   const current = editing ? demo : original;
   const [sim, setSim] = useState({
-    qty: item.code === "DEMO-001" ? "8" : "1",
+    qty: speakerDemo(item) ? "8" : "1",
     choice: -1,
     advanced: false,
   });
@@ -144,7 +153,7 @@ export function ArticleDialog({
         catalog.locale === "en",
       ),
     }));
-  const savedMedia = loadMedia(key, item.code === "DEMO-001");
+  const savedMedia = loadMedia(key, speakerDemo(item));
   const [media, setMedia] = useState(savedMedia.rows);
   const mainImage = (editing ? media : savedMedia.rows).find((r) => r.main);
   const mediaChanged =
@@ -220,9 +229,10 @@ export function ArticleDialog({
     current.freight.tariff ||
     current.freight.transport.some(Boolean) ||
     item.net_kg !== null ||
-    item.code === "DEMO-001"
+    speakerDemo(item)
   );
-  const contentChanged = JSON.stringify(draft) !== JSON.stringify(fields(item));
+  const contentChanged =
+    JSON.stringify(draft) !== JSON.stringify(fields(baselineItem));
   const dirty =
     editing &&
     (mediaChanged ||
@@ -241,6 +251,7 @@ export function ArticleDialog({
         important ||
         techChanged ||
         affected.has(item.id),
+      catalog.directory.keyword,
     );
   const missingRequired = Object.entries(tech).some(
     ([id, e]) => applicable(e) && !e.level && !effective(id, tech),
@@ -248,8 +259,8 @@ export function ArticleDialog({
   const validating = demo.review === 2 && original.review !== 2;
   const exempt = (reason: string) =>
     reason === "none" ||
-    (reason === "generic" && demo.tags.includes(0)) ||
-    (reason === "internal" && demo.tags.includes(1));
+    (reason === "generic" && hasTag("generic")) ||
+    (reason === "internal" && hasTag("in_house"));
   const freightIssue = logisticsError(
     current.freight,
     draft.net_kg,
@@ -270,6 +281,10 @@ export function ArticleDialog({
       "Check internal dimensions",
     ),
     weight: t("Poids positif ou nul attendu", "Enter a non-negative weight"),
+    reason: t(
+      "Justification de la répartition requise",
+      "Reason for distribution required",
+    ),
     required: t(
       "Dimensions et poids nécessaires pour valider",
       "Dimensions and weight required for validation",
@@ -277,14 +292,26 @@ export function ArticleDialog({
     "": " ",
   }[freightIssue];
   const warning =
-    validating &&
-    ((!demo.brand.trim() && !exempt(demo.brandReason)) ||
-      (!demo.sku.trim() && !exempt(demo.skuReason)))
-      ? t("Marque et SKU ou motifs requis", "Brand and SKU or reasons required")
-      : !draft.name.trim()
-        ? t("Désignation obligatoire", "Name required")
-        : issue(catalog, item.id, demo, t);
-  const familyName = families[current.family][catalog.locale === "fr" ? 1 : 2];
+    editing && item.revision !== baseRevision
+      ? t(
+          "Fiche modifiée ailleurs. Comparez le brouillon.",
+          "Item changed elsewhere. Compare the draft.",
+        )
+      : validating &&
+          ((!demo.brand.trim() && !exempt(demo.brandReason)) ||
+            (!demo.sku.trim() && !exempt(demo.skuReason)))
+        ? t(
+            "Marque et SKU ou motifs requis",
+            "Brand and SKU or reasons required",
+          )
+        : !draft.name.trim()
+          ? t("Désignation obligatoire", "Name required")
+          : issue(catalog, item.id, demo, t);
+  const familyName = pathLabel(
+    catalog.directory.family,
+    current.family,
+    catalog.locale === "en",
+  );
   const heading = displayTitle(
     current,
     editing ? draft.name : designation(item),
@@ -370,19 +397,87 @@ export function ArticleDialog({
   const values = digital
     ? { impedance: null, net_kg: null }
     : { impedance, net_kg };
-  const detailText =
-    copy.detail.fr === initial.detail.fr
-      ? item.description
-      : plain(resolve(copy.detail.fr, "fr", values).html);
+  const physical = digital
+    ? baselineItem.physical
+    : {
+        dimensions: demo.freight.transport.map(measurement),
+        distributedReason:
+          demo.freight.kind === 3 && demo.freight.distributed
+            ? demo.freight.distributedReason.trim()
+            : "",
+      };
+  const conflict = editing && item.revision !== baseRevision;
+  function localItem(): Saved {
+    const { freight, ...values } = demo;
+    return {
+      ...baselineItem,
+      name: draft.name,
+      impedance,
+      net_kg,
+      physical,
+      code: demo.code,
+      revision: baseRevision!,
+      identification: { ...values, kind: freight.kind },
+      presentation: serialize(copy, baselineItem.presentation),
+    };
+  }
+  function merge(keys: Field[]) {
+    const merged = combine(item as Saved, localItem(), keys);
+    const resolved = identity(catalog, merged);
+    const fresh = editorial(item);
+    const result = fields(merged);
+    if (keys.includes("impedance")) result.impedance = draft.impedance;
+    if (keys.includes("net_kg")) result.net_kg = draft.net_kg;
+    setDraft(result);
+    update({
+      ...resolved,
+      freight: {
+        ...demo.freight,
+        kind: resolved.freight.kind,
+        ...(keys.includes("physical")
+          ? {}
+          : {
+              transport: resolved.freight.transport,
+              distributed: resolved.freight.distributed,
+              distributedReason: resolved.freight.distributedReason,
+            }),
+      },
+    });
+    for (const k of ["short", "detail", "uses", "note"] as const)
+      if (keys.includes(k)) Object.assign(fresh, { [k]: copy[k] });
+    for (const k of ["short", "detail"] as const)
+      if (
+        keys.includes(k) &&
+        item.presentation[k].revision !== start.presentation[k].revision
+      ) {
+        fresh[k] = {
+          ...fresh[k],
+          revision: item.presentation[k].revision,
+          sourceRevision: item.presentation[k].sourceRevision,
+          source: null,
+          confirmed: false,
+          bind: !!fresh[k].en,
+        };
+      }
+    setCopy(fresh);
+    setStart(item);
+    setChangeId(crypto.randomUUID());
+    setError(false);
+  }
   const editorialError =
-    detailText.length > 4000
-      ? t(
-          "Texte FR limité à 4 000 caractères dans la démo",
-          "French text limited to 4,000 characters in demo",
-        )
-      : copy.uses.some((u) => !u.label.fr.trim())
-        ? t("Usage FR obligatoire", "French use required")
-        : "";
+    copyChanged && item.presentation.unsupported
+      ? t("Format non pris en charge", "Unsupported format")
+      : [copy.short, copy.detail, ...copy.uses.map((u) => u.label)].some(
+            (c) =>
+              c.en.trim() && (!c.fr.trim() || (c.bind && c.source !== c.fr)),
+          )
+        ? t(
+            "Vérifiez la source française et confirmez la traduction modifiée.",
+            "Check the French source and confirm the edited translation.",
+          )
+        : copy.uses.some((u) => !u.label.fr.trim())
+          ? t("Usage FR obligatoire", "French use required")
+          : "";
   const linkError = activeLinks
     .map((r) => checkLink(r, links, t))
     .find(Boolean);
@@ -406,11 +501,12 @@ export function ArticleDialog({
   }, [heading, catalog.name]);
   useEffect(() => {
     function escape(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) close();
+      if (event.key === "Escape" && !event.defaultPrevented && !journal)
+        close();
     }
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [close]);
+  }, [close, journal]);
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     if (dirty) window.addEventListener("beforeunload", warn);
@@ -454,24 +550,139 @@ export function ArticleDialog({
       );
       return;
     }
+    const clear =
+      copyChanged &&
+      ((!!initial.short.en && !copy.short.fr.trim()) ||
+        (!!initial.detail.en && !copy.detail.fr));
+    if (
+      clear &&
+      !confirm(
+        t(
+          "Retirer le texte de référence et sa traduction ?",
+          "Remove the source text and translation?",
+        ),
+      )
+    )
+      return;
+    const sharedChanges = copy.uses.filter(
+      (u) =>
+        u.shared &&
+        u.label.revision &&
+        JSON.stringify(u) !==
+          JSON.stringify(library.find((v) => v.id === u.id)),
+    );
+    if (copyChanged && sharedChanges.length) {
+      const linked = catalog.articles.filter((a) =>
+        a.presentation.uses.some((u) =>
+          sharedChanges.some((v) => v.id === u.id),
+        ),
+      );
+      if (
+        !confirm(
+          t(
+            "Appliquer à toutes les fiches liées ? Annulez pour personnaliser avec ⧉.",
+            "Apply to all linked items? Cancel to customize with ⧉.",
+          ) +
+            "\n" +
+            linked.map((a) => a.code).join(", "),
+        )
+      )
+        return;
+    }
+    let skuException = "";
+    const normalized = (s: string) => s.trim().normalize("NFC");
+    const skus = [demo.sku, ...demo.alternatives]
+      .map(normalized)
+      .filter(Boolean);
+    if (
+      demo.brandId !== original.brandId ||
+      !equal(
+        skus,
+        [original.sku, ...original.alternatives]
+          .map(normalized)
+          .filter(Boolean),
+      )
+    ) {
+      const matches = catalog.articles.filter(
+        (a) =>
+          a.id !== item.id &&
+          a.identification?.brandId === demo.brandId &&
+          [a.identification.sku, ...a.identification.alternatives].some((v) =>
+            skus.includes(normalized(v)),
+          ),
+      );
+      if (matches.length) {
+        const msg =
+          t("SKU déjà utilisé", "SKU already used") +
+          " · " +
+          matches.map((a) => a.code).join(", ");
+        if (demo.brandId) {
+          skuException =
+            prompt(
+              msg + "\n" + t("Motif de dérogation", "Exception reason"),
+            )?.trim() ?? "";
+          if (!skuException) return;
+        } else if (!confirm(msg)) return;
+      }
+      if (
+        skus.some((v) => original.previous.map(normalized).includes(v)) &&
+        !confirm(t("Réutiliser un ancien SKU ?", "Reuse a previous SKU?"))
+      )
+        return;
+    }
     setBusy(true);
     const previous = snapshot();
     try {
+      const committed = { ...demo, review: review ? 1 : demo.review };
+      const { freight, ...values } = committed;
+      const identification = { ...values, kind: freight.kind };
       const data =
-        contentChanged || detailText !== item.description
+        contentChanged ||
+        copyChanged ||
+        !equal(physical, item.physical) ||
+        JSON.stringify(identification) !== JSON.stringify(item.identification)
           ? {
               ...draft,
-              description: detailText,
-              name: draft.name === designation(item) ? item.name : draft.name,
+              revision: baseRevision,
+              physical,
+              changeId,
+              skuException,
+              generated,
+              identification,
+              description: item.description,
+              presentationEdit: copyChanged
+                ? {
+                    value: serialize(copy, item.presentation),
+                    removeTranslated: clear,
+                    sharedBase: sharedChanges.length
+                      ? Object.fromEntries(
+                          sharedChanges.map((u) => [
+                            u.id,
+                            {
+                              label: catalog.library.find((v) => v.id === u.id)!
+                                .label,
+                              revisions: Object.fromEntries(
+                                catalog.articles
+                                  .filter((a) =>
+                                    a.presentation.uses.some(
+                                      (v) => v.id === u.id,
+                                    ),
+                                  )
+                                  .map((a) => [a.id, a.revision!]),
+                              ),
+                            },
+                          ]),
+                        )
+                      : undefined,
+                  }
+                : undefined,
               impedance: digital ? item.impedance : impedance,
               net_kg: digital ? item.net_kg : net_kg,
             }
           : undefined;
-      const committed = { ...demo, review: review ? 1 : demo.review };
       if (!digital) storeTechnical(key, revisions, tech, note);
-      storeEditorial(key, copy);
       saveLinks(catalog, item.id, graph, links);
-      commitIdentity(catalog, item, original, committed);
+      commitIdentity(catalog, item, committed);
       if (mediaChanged)
         mediaStore.set(key, {
           rows: media,
@@ -482,9 +693,19 @@ export function ArticleDialog({
         });
       const staged = snapshot();
       receive(previous);
-      const next = await window.gear.commit(staged.version, staged.demo, data);
+      const next = await window.gear.commit(
+        staged.version,
+        staged.demo,
+        data,
+        previous.demo,
+      );
       receive(next);
-      update(identity(next.catalog, item));
+      update(
+        identity(
+          next.catalog,
+          next.catalog.articles.find((a) => a.id === item.id)!,
+        ),
+      );
       setNote("");
       saved(next.catalog);
       setEditing(false);
@@ -529,6 +750,19 @@ export function ArticleDialog({
         leave(true);
       }}
     >
+      {journal && (
+        <HistoryPanel
+          key={item.revision}
+          catalog={catalog}
+          current={item as Saved}
+          baseline={baselineItem as Saved}
+          editing={editing}
+          draft={conflict ? localItem() : undefined}
+          tab={active}
+          close={() => showJournal(false)}
+          merge={merge}
+        />
+      )}
       <header>
         {mainImage ? (
           <button
@@ -553,6 +787,17 @@ export function ArticleDialog({
             {heading || "—"}
           </h2>
         </div>
+        <button
+          onClick={() => showJournal(true)}
+          aria-label={
+            conflict
+              ? t("Comparer le brouillon", "Compare draft")
+              : t("Journal de la fiche", "Item history")
+          }
+        >
+          {conflict ? t("Comparer", "Compare") : t("Journal", "History")} · R
+          {item.revision}
+        </button>
         <div className="mode">
           <Icon name={editing ? "edit" : "eye"} />
           {editing
@@ -646,6 +891,8 @@ export function ArticleDialog({
           active !== "documents" && <h3>{labels[active]}</h3>}
         {active === "identity" && (
           <Identification
+            directory={catalog.directory}
+            markGenerated={markGenerated}
             d={demo}
             update={update}
             name={draft.name}
@@ -654,8 +901,17 @@ export function ArticleDialog({
             review={review}
           />
         )}
-        {active === "description" && (
+        {active === "description" && item.presentation.unsupported && (
+          <p role="alert">
+            {t(
+              "Format de présentation inconnu. Original conservé en lecture seule.",
+              "Unknown presentation format. Original preserved as read-only.",
+            )}
+          </p>
+        )}
+        {active === "description" && !item.presentation.unsupported && (
           <Presentation
+            library={library}
             data={copy}
             update={setCopy}
             lang={lang}
@@ -702,7 +958,7 @@ export function ArticleDialog({
             weight={editing ? draft.net_kg : fields(item).net_kg}
             weigh={(net_kg) => setDraft({ ...draft, net_kg })}
             editing={editing}
-            speaker={item.code === "DEMO-001"}
+            speaker={speakerDemo(item)}
             identify={() => choose(editing ? "identity" : "overview")}
             sim={sim}
             setSim={setSim}
@@ -765,8 +1021,8 @@ export function ArticleDialog({
                       )
                     : active === "logistics"
                       ? t(
-                          "Démo · Seul le poids est conservé sur disque.",
-                          "Demo · Only weight is saved to disk.",
+                          "Poids et dimensions de transport enregistrés.",
+                          "Weight and transport dimensions are saved.",
                         )
                       : active === "technical"
                         ? t(
@@ -775,12 +1031,12 @@ export function ArticleDialog({
                           )
                         : active === "description"
                           ? t(
-                              "Démo · Seul le texte détaillé FR est conservé sur disque.",
-                              "Demo · Only French detail text is saved to disk.",
+                              "Présentation · Textes et traductions enregistrés localement.",
+                              "Presentation · Texts and translations saved locally.",
                             )
                           : t(
-                              "Identification · Seule la désignation FR est enregistrée sur disque.",
-                              "Identification · Only the French name is saved to disk.",
+                              "Identification · Enregistrement local dans le catalogue.",
+                              "Identification · Saved locally in the catalog.",
                             )}
             </small>
           )}
@@ -860,6 +1116,9 @@ export function ArticleDialog({
           <button
             className="primary"
             onClick={() => {
+              setChangeId(crypto.randomUUID());
+              setStart(item);
+              markGenerated(false);
               setBaseline(latest);
               setLinks(latest.links);
               setMedia(savedMedia.rows);

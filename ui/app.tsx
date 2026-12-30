@@ -1,5 +1,10 @@
+import { CatalogSearch, useCatalogSearch, matchInfo } from "./CatalogSearch";
+import { emptyFilters, filterItems } from "../desktop/search";
+import { NewArticle } from "./NewArticle";
+import { branch, ordered, pathLabel } from "../desktop/directory";
+import { Registry } from "./Registry";
 import { receive } from "./session";
-import { families, identity, designation, displayTitle } from "./identity";
+import { identity, designation, displayTitle, reviews } from "./identity";
 import { ArticleDialog } from "./ArticleDialog";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -24,6 +29,24 @@ function App() {
     [mode, modal] = useState(""),
     [about, show] = useState(false),
     [language, lang] = useState("fr");
+  const [copy, setCopy] = useState<Snapshot["articles"][number]>();
+  const [checked, check] = useState<string[]>([]);
+  const [criteria, change] = useState(emptyFilters);
+  const [archived, scope] = useState(false);
+  const search = useCatalogSearch(c, criteria, archived);
+  function resetSearch() {
+    change(emptyFilters);
+    filter("");
+    scope(false);
+    check([]);
+    select("");
+  }
+  useEffect(() => check([]), [family, archived, criteria, c?.id]);
+  function updateSearch(next: typeof criteria) {
+    change(next);
+    select("");
+    check([]);
+  }
   const theme = c?.theme ?? "dark";
   const logo = (
     <picture className="brand">
@@ -35,18 +58,49 @@ function App() {
   );
   const en = (c?.locale ?? language) === "en",
     t = (fr: string, enText: string) => (en ? enText : fr);
-  const rows =
-    c?.articles.filter((a) => {
-      const info = identity(c, a);
-      if (family === "archived") return info.archived;
-      if (info.archived) return false;
-      if (!family) return true;
-      return [info.family, ...info.secondary].some((i) =>
-        family === "audio" ? i !== 1 : family === families[i][0],
+  const selected = branch(c?.directory.family ?? [], family);
+  const rows = c
+    ? filterItems(c, criteria, selected, archived, search.hits)
+    : [];
+  const provenance = new Map(search.hits?.map((h) => [h.id, h]));
+  const ambiguous =
+    rows.length > 1 &&
+    (criteria.scan ||
+      rows.filter((a) => provenance.get(a.id)?.fields.includes("symbol"))
+        .length > 1);
+  const item =
+    rows.find((a) => a.id === id) ?? (ambiguous ? undefined : rows[0]);
+  const marked = rows.filter((a) => checked.includes(a.id));
+  const targets = marked.length ? marked : item ? [item] : [];
+  const action = archived
+    ? t("Désarchiver", "Unarchive")
+    : t("Archiver", "Archive");
+  async function archive() {
+    if (
+      !c ||
+      !targets.length ||
+      !confirm(action + " · " + targets.map((a) => a.code).join(", ") + " ?")
+    )
+      return;
+    try {
+      const result = await api.articleAction({
+        catalog: c.id,
+        type: "archive",
+        archived: !archived,
+        items: targets.map((a) => ({ id: a.id, revision: a.revision! })),
+      });
+      set(result.catalog);
+      check([]);
+      select(rows.find((a) => !targets.includes(a))?.id ?? "");
+    } catch {
+      alert(
+        t(
+          "Opération annulée. Vérifiez les révisions des fiches.",
+          "Operation cancelled. Check item revisions.",
+        ),
       );
-    }) ?? [];
-  const item = rows.find((a) => a.id === id) ?? rows[0];
-
+    }
+  }
   function openArticle(articleId: string) {
     select(articleId);
     void api.showArticle(articleId);
@@ -70,8 +124,7 @@ function App() {
       modal("");
       if (reset) {
         input("");
-        filter("");
-        select("");
+        resetSearch();
         list(await api.list());
       }
     } catch {
@@ -163,46 +216,99 @@ function App() {
         </article>
       ) : (
         <>
-          <nav>
+          <nav className="catalog-actions">
+            <button
+              className="primary"
+              onClick={() => {
+                setCopy(undefined);
+                modal("item");
+              }}
+            >
+              {t("+ Article", "+ Item")}
+            </button>
+            <button onClick={() => modal("registry")}>
+              {t("Référentiels", "Directories")}
+            </button>
             <button aria-pressed={left} onClick={() => L(!left)}>
               {t("Familles", "Families")}
             </button>
             <span />
+            <button
+              disabled={targets.length !== 1}
+              onClick={() => {
+                setCopy(targets[0]);
+                modal("item");
+              }}
+            >
+              {t("Dupliquer", "Duplicate")}
+            </button>
+            <button disabled={!targets.length} onClick={archive}>
+              {action}
+              {marked.length ? " (" + marked.length + ")" : ""}
+            </button>
             <button aria-pressed={right} onClick={() => R(!right)}>
               {t("Inspecteur", "Inspector")}
             </button>
           </nav>
+          <CatalogSearch
+            key={c.id}
+            c={c}
+            f={criteria}
+            change={updateSearch}
+            family={family}
+            choose={filter}
+            archived={archived}
+            scope={scope}
+            reset={resetSearch}
+            reload={search.reload}
+          />
           <div className="panes">
             {left && (
               <aside>
                 <h3>{t("Familles", "Families")}</h3>
-                <button aria-pressed={!family} onClick={() => filter("")}>
+                <button
+                  aria-pressed={!family && !archived}
+                  onClick={() => {
+                    select("");
+                    filter("");
+                    scope(false);
+                  }}
+                >
                   {t("Toutes", "All")}
                 </button>
+                {ordered(c.directory.family, en).map(
+                  ({ id: key, name: fr, en: english, parent: parent_id }) => {
+                    const label = t(fr, english || fr);
+                    const path = pathLabel(c.directory.family, key, en);
+                    return (
+                      <button
+                        title={path}
+                        style={{
+                          paddingLeft:
+                            10 + Math.min(6, path.split(" › ").length - 1) * 12,
+                        }}
+                        aria-label={label}
+                        key={key}
+                        aria-pressed={family === key && !archived}
+                        onClick={() => {
+                          select("");
+                          filter(key);
+                          scope(false);
+                        }}
+                      >
+                        {parent_id ? "　↳ " : ""}
+                        {label}
+                      </button>
+                    );
+                  },
+                )}
                 <button
-                  aria-pressed={family === "audio"}
-                  onClick={() => filter("audio")}
-                >
-                  {t("Sonorisation", "Sound")}
-                </button>
-                {[0, 2, 3, 1].map((i) => {
-                  const [key, fr, english] = families[i];
-                  const label = t(fr, english).split(" › ").at(-1);
-                  return (
-                    <button
-                      aria-label={label}
-                      key={key}
-                      aria-pressed={family === key}
-                      onClick={() => filter(key)}
-                    >
-                      {i === 1 ? "" : "　↳ "}
-                      {label}
-                    </button>
-                  );
-                })}
-                <button
-                  aria-pressed={family === "archived"}
-                  onClick={() => filter("archived")}
+                  aria-pressed={archived}
+                  onClick={() => {
+                    select("");
+                    filter("");
+                    scope(true);
+                  }}
                 >
                   {t("Archives", "Archived")}
                 </button>
@@ -214,27 +320,84 @@ function App() {
               <h2>
                 {c.name} <small> · {rows.length}</small>
               </h2>
+              {search.pending ? (
+                <p role="status">{t("Recherche…", "Searching…")}</p>
+              ) : search.failed ? (
+                <p role="alert">{t("Recherche impossible", "Search failed")}</p>
+              ) : (
+                !rows.length && (
+                  <p>
+                    {criteria.text || criteria.scan
+                      ? t("Aucun résultat", "No results")
+                      : archived
+                        ? t("Aucun article archivé", "No archived items")
+                        : t(
+                            "Aucun article dans cette vue",
+                            "No items in this view",
+                          )}
+                  </p>
+                )
+              )}
               {rows.map((a) => (
-                <button
-                  key={a.id}
-                  aria-pressed={item === a}
-                  onClick={() => select(a.id)}
-                  onDoubleClick={() => openArticle(a.id)}
-                >
-                  <small>{identity(c, a).code}</small>
-                  {displayTitle(identity(c, a), designation(a), en)}
-                </button>
+                <div className="catalog-row" key={a.id}>
+                  <input
+                    type="checkbox"
+                    aria-label={t("Sélectionner ", "Select ") + a.code}
+                    checked={checked.includes(a.id)}
+                    onChange={(e) =>
+                      check(
+                        e.target.checked
+                          ? [...marked.map((r) => r.id), a.id]
+                          : checked.filter((v) => v !== a.id),
+                      )
+                    }
+                  />
+                  <button
+                    aria-pressed={item === a}
+                    onClick={() => {
+                      select(a.id);
+                      check([]);
+                    }}
+                    onDoubleClick={() => openArticle(a.id)}
+                  >
+                    <small>{identity(c, a).code}</small>
+                    {displayTitle(identity(c, a), designation(a), en)}
+                    {provenance.has(a.id) && (
+                      <small className="match-info">
+                        {matchInfo(a, provenance.get(a.id)!, criteria.text, en)}
+                      </small>
+                    )}
+                  </button>
+                </div>
               ))}
             </section>
             {right && (
               <aside className="right">
                 <h3>{t("Inspecteur", "Inspector")}</h3>
+                {ambiguous && !item && (
+                  <p>
+                    {t(
+                      "Plusieurs correspondances. Sélectionnez une fiche.",
+                      "Several matches. Select an item.",
+                    )}
+                  </p>
+                )}
                 {item && (
                   <>
                     <small>{identity(c, item).code}</small>
                     <h2>
                       {displayTitle(identity(c, item), designation(item), en)}
                     </h2>
+                    <div className="item-meta">
+                      <div>{item.name}</div>
+                      <div>
+                        {pathLabel(c.directory.family, item.family_id, en)}
+                      </div>
+                      <div>
+                        {t("Réf.", "Ref.")} {item.identification!.reference} ·{" "}
+                        {reviews[item.identification!.review][+en]}
+                      </div>
+                    </div>
                     <button
                       className="primary"
                       onClick={() => openArticle(item.id)}
@@ -248,6 +411,38 @@ function App() {
           </div>
         </>
       )}
+      {mode === "item" && c && (
+        <Dialog close={() => modal("")}>
+          <NewArticle
+            catalog={c}
+            family={archived ? "" : family}
+            source={copy}
+            cancel={() => modal("")}
+            done={(next, newId) => {
+              set(next);
+              modal("");
+              check([]);
+              change(emptyFilters);
+              scope(false);
+              const created = next.articles.find((a) => a.id === newId)!;
+              if (family && !selected.has(created.family_id)) filter("");
+              openArticle(newId);
+            }}
+          />
+        </Dialog>
+      )}
+      {mode === "registry" && c && (
+        <Dialog close={() => modal("")}>
+          <Registry
+            catalog={c}
+            saved={(next) => {
+              set(next);
+              if (!next.directory.family.some((f) => f.id === family))
+                filter("");
+            }}
+          />
+        </Dialog>
+      )}
       {mode === "new" && (
         <Dialog close={() => modal("")}>
           <h2>{t("Nouveau catalogue", "New catalog")}</h2>
@@ -258,7 +453,7 @@ function App() {
         <Dialog close={() => show(false)}>
           {logo}
           <h2>Gear42 — Don't PIMic!</h2>
-          <p>0.2.0-dev.0 · Gérald Niel · GPL-3.0-or-later</p>
+          <p>0.2.0 · Gérald Niel · GPL-3.0-or-later</p>
         </Dialog>
       )}
     </main>

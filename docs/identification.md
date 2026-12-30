@@ -204,12 +204,7 @@ Pour la X8, le code de démonstration est DEMO-001, la marque L-Acoustics et la 
 
 Pour la migration, conserver les désignations existantes sans découpage automatique.
 
-- Fixer le format par défaut de la référence interne et le moment de son attribution aux articles existants.
-- Définir les composants du masque, les valeurs de repli, la résolution des collisions et le format des codes courts.
-- Préciser le traitement de la casse des codes.
-- Définir la visibilité initiale de « Générique » et « Fabrication interne ».
-- Préciser le traitement des SKU sans marque.
-- Préciser le contrôle des doublons entre références principales et alternatives, ainsi que la réutilisation éventuelle d’un ancien SKU fabricant. La réservation définitive des anciens codes article ne s’étend pas automatiquement aux SKU.
+Les [principes du socle](socle-0.2.md) précisent désormais le format de la référence, les composants du masque, les collisions et la comparaison stricte. La visibilité initiale des deux mots-clés fournis est interne. La [revue des référentiels](referentiels-0.2.md) précise les règles validées portant sur les SKU sans marque, les doublons, les réemplois et les usages des autres identifiants.
 
 ## Recette à prévoir
 
@@ -246,8 +241,15 @@ Pour la migration, conserver les désignations existantes sans découpage automa
 - Changer la famille principale et vérifier que les règles héritées sont recalculées sans perte des valeurs hors nomenclature ni des ajouts directs.
 - Vérifier les libellés et les erreurs en français et en anglais, au clavier et à la taille minimale de fenêtre.
 
-## Maquette Electron 0.2.0-dev.0
+## Maquette Electron 0.2.0
 
-Le prototype présente quatre sections dépliables sous les champs courants. Les références externes et les codes-barres disposent chacun de leur propre section. Le pied de fiche précise les limites de persistance. Le français est utilisé comme langue de référence dans la maquette. Les données simulées sont conservées en mémoire par couple catalogue et article. Le schéma SQLite reste en version 2. Voir le [parcours de démonstration](../README.md#essayer-la-maquette-identification).
+Le prototype présente quatre sections dépliables sous les champs courants. Les références externes et les codes-barres disposent chacun de leur propre section. Le pied de fiche précise les limites de persistance. Le français est utilisé comme langue de référence dans la maquette. Le schéma 3 conserve les données d’identification par article, y compris la nature, la traduction anglaise, les classements, les références, les symboles et les statuts. Voir le [parcours de démonstration](../README.md#essayer-la-maquette-identification).
 
 Voir les [règles du socle commun, origine et douane](fiche-logistique.md) pour les contrôles par usage.
+
+
+### Gestion des référentiels en 0.2.0
+
+Le [gestionnaire du catalogue](../README.md#référentiels-du-catalogue) gère les familles et leurs déplacements, les marques, les mots-clés et les sources. Les affectations des familles, marques et mots-clés utilisent leurs UUID. Deux marques homonymes peuvent être distinguées par un code court. La suppression des entrées utilisées est bloquée, y compris pour les marques liées à des SKU historiques. Les deux mots-clés système sont protégés.
+
+Les changements partagés sont enregistrés en lot après présentation des usages. Les codes courts et le masque ne modifient aucun code article. La régénération explicite est vérifiée à l’enregistrement puis distinguée de la saisie manuelle dans l’historique. La [création et la duplication sélective](../README.md#gérer-les-articles-depuis-le-catalogue) réservent le numéro, vérifient le code et inscrivent la première révision dans une même transaction. Une collision ou une modification concurrente de la source annule la création sans consommer de numéro. Le déplacement d’une branche signale l’héritage à réexaminer, dont le calcul relève du futur dictionnaire technique.

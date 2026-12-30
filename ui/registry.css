@@ -1,0 +1,59 @@
+dialog:has(.registry) {
+  width: min(840px, 95vw);
+  max-height: 92vh;
+}
+.registry h2 {
+  margin: 0 24px 18px 0;
+}
+.registry-tabs,
+.registry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.registry-body {
+  display: flex;
+  gap: 22px;
+  margin-top: 18px;
+}
+.registry-list,
+.registry fieldset,
+.registry label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.registry-list {
+  width: 37%;
+  max-height: 55vh;
+  overflow: auto;
+  padding-right: 6px;
+}
+.registry-list button {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.registry fieldset {
+  margin: 0;
+  flex: 1;
+  padding: 16px;
+  border: 0;
+  background: var(--work);
+  gap: 12px;
+  border-radius: 8px;
+}
+.registry :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.registry small {
+  color: var(--muted);
+}
+.registry :is(strong, code, [aria-pressed="true"]) {
+  color: var(--accent);
+}
+.registry [aria-pressed="true"] {
+  background: var(--selected);
+}

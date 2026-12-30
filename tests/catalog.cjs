@@ -44,14 +44,7 @@ test("catalog isolation, persistence and validation", (t) => {
   const db = new (require("node:sqlite").DatabaseSync)(
     join(root, a.id, "catalog.sqlite"),
   );
-  db.exec(
-    "ALTER TABLE article DROP COLUMN description; ALTER TABLE article DROP COLUMN impedance; ALTER TABLE article DROP COLUMN net_kg; PRAGMA user_version=1",
-  );
-  const migrated = service.open(a.id).articles[0];
-  assert.equal(migrated.name, "Test '42");
-  assert.equal(migrated.id, item.id);
-  assert.equal(migrated.net_kg, null);
-  db.exec("PRAGMA user_version=3");
+  db.exec("PRAGMA user_version=4");
   db.close();
   assert.throws(() => service.open(a.id), /Unsupported/);
 });

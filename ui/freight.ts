@@ -27,6 +27,7 @@ export function freightDemo(speaker: boolean) {
     usable: ["", "", ""],
     compartments: [] as string[],
     distributed: false,
+    distributedReason: "",
     principal: 0,
     origin: "",
     variable: false,
@@ -69,6 +70,7 @@ export function logisticsError(f: Freight, weight: string, validate: boolean) {
   if (f.tariff && (!/^\d+$/.test(f.tariff) || f.tariff.length !== len))
     return "tariff";
   if (!Number.isFinite(decimal(weight) ?? 0)) return "weight";
+  if (distributed(f) && !f.distributedReason.trim()) return "reason";
   if (!distributed(f)) {
     const sets = [
       f.transport,
