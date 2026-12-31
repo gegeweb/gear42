@@ -67,6 +67,10 @@ const pdfDDL = readFileSync(
   join(__dirname, "../../docs/sql/migrate-v9-v10.sql"),
   "utf8",
 );
+const relationsDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v10-v11.sql"),
+  "utf8",
+);
 const imageDDL = readFileSync(
   join(__dirname, "../../docs/sql/migrate-v8-v9.sql"),
   "utf8",
@@ -99,14 +103,16 @@ function referenceSchemas() {
     db.exec(imageDDL);
     const v9 = structure(db);
     db.exec(pdfDDL);
-    return { v3, v4, v5, v6, v7, v8, v9, v10: structure(db) };
+    const v10 = structure(db);
+    db.exec(relationsDDL);
+    return { v3, v4, v5, v6, v7, v8, v9, v10, v11: structure(db) };
   } finally {
     db.close();
   }
 }
 const schemas = referenceSchemas();
 
-function validateStructure(db: DB, v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10) {
+function validateStructure(db: DB, v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11) {
   check(db);
   equal(structure(db), schemas[`v${v}`]);
   if (!db.prepare("SELECT 1 FROM catalog WHERE singleton=1").get())
@@ -162,8 +168,8 @@ function validateStructure(db: DB, v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10) {
 type Inventory = { digest: string; counts: Record<string, number> };
 function inventory(
   db: DB,
-  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
-  from: 3 | 4 | 5 | 6 | 7 | 8 | 9,
+  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11,
+  from: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
   previous?: Inventory,
 ): Inventory {
   const counts: Record<string, number> = {};
@@ -172,7 +178,7 @@ function inventory(
   for (const { type, name } of schemas[`v${from}`]) {
     if (type !== "table") continue;
     const sql =
-      name === "article_measure" && v === 10 && from === 3
+      name === "article_measure" && v >= 10 && from === 3
         ? "SELECT m.article_id,i.impedance_ohm,m.net_kg,m.width_mm,m.height_mm,m.depth_mm,m.distributed_reason FROM article_measure m LEFT JOIN article_impedance i ON i.article_id=m.article_id ORDER BY m.rowid"
         : 'SELECT * FROM "' + name + '" ORDER BY rowid';
     hash.update(String(name));
@@ -248,7 +254,7 @@ function check(db: DB) {
     throw Error("Invalid SQLite catalog");
 }
 function version(db: DB) {
-  return db.prepare("PRAGMA user_version").get()!.user_version;
+  return Number(db.prepare("PRAGMA user_version").get()!.user_version);
 }
 function inspect<T>(path: string, fn: (db: DB) => T) {
   const db = new DB(path, { readOnly: true });
@@ -495,6 +501,16 @@ export function populate(db: DB, src: DB, demo = false) {
     throw error;
   }
 }
+function migrateRelations(db: DB) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(relationsDDL);
+    db.exec("COMMIT");
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw error;
+  }
+}
 function size(path: string): number {
   const info = lstatSync(path, { bigint: true });
   if (info.isSymbolicLink() || (!info.isFile() && !info.isDirectory()))
@@ -521,13 +537,14 @@ export function upgrade(path: string) {
       n === 7 ||
       n === 8 ||
       n === 9 ||
-      n === 10
+      n === 10 ||
+      n === 11
     )
       validateStructure(db, n);
     else source(db);
     return n;
   });
-  if (v === 10) return;
+  if (v === 11) return;
   const dir = dirname(path);
   const fs = statfsSync(dir);
   if (fs.bavail * fs.bsize < size(dir) + statSync(path).size * 4 + 1048576)
@@ -549,9 +566,14 @@ export function upgrade(path: string) {
       throw Error("Catalog busy");
     lock.exec("BEGIN EXCLUSIVE");
     if (version(lock) !== v) throw Error("Catalog changed");
+    const fromVersion = v >= 3 ? v : undefined;
     const snapshot = (db: DB) =>
-      v === 3 || v === 4 || v === 5 || v === 6 || v === 7 || v === 8 || v === 9
-        ? inventory(db, v, v)
+      fromVersion !== undefined
+        ? inventory(
+            db,
+            v as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
+            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
+          )
         : source(db);
     const baseline = snapshot(lock);
     cpSync(dir, backup, { recursive: true });
@@ -562,23 +584,9 @@ export function upgrade(path: string) {
       copyFileSync(saved, candidate);
       const db = new DB(candidate);
       try {
-        migrateDictionary(
-          db,
-          baseline,
-          v === 9
-            ? 9
-            : v === 8
-              ? 8
-              : v === 7
-                ? 7
-                : v === 6
-                  ? 6
-                  : v === 5
-                    ? 5
-                    : v === 4
-                      ? 4
-                      : 3,
-        );
+        if (v < 10)
+          migrateDictionary(db, baseline, v as 3 | 4 | 5 | 6 | 7 | 8 | 9);
+        migrateRelations(db);
       } finally {
         db.close();
       }
@@ -594,6 +602,7 @@ export function upgrade(path: string) {
         const db = new DB(candidate);
         try {
           converted = populate(db, src);
+          migrateRelations(db);
         } finally {
           db.close();
         }
@@ -602,32 +611,20 @@ export function upgrade(path: string) {
       }
     }
     const validate = (db: DB) => {
-      equal(version(db), 10);
+      equal(version(db), 11);
       if ("digest" in baseline) {
         equal(
           inventory(
             db,
-            10,
-            v === 9
-              ? 9
-              : v === 8
-                ? 8
-                : v === 7
-                  ? 7
-                  : v === 6
-                    ? 6
-                    : v === 5
-                      ? 5
-                      : v === 4
-                        ? 4
-                        : 3,
+            11,
+            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
             baseline,
           ),
           baseline,
         );
         articles(db);
       } else {
-        validateStructure(db, 10);
+        validateStructure(db, 11);
         if (!converted) throw Error("Missing legacy snapshot");
         verify(db, converted);
       }
@@ -647,7 +644,7 @@ export function upgrade(path: string) {
         join(work, "report.json"),
         JSON.stringify({
           from: v,
-          to: 10,
+          to: 11,
           ...counts,
           verified: true,
         }),

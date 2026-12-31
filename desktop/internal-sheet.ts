@@ -104,6 +104,43 @@ export function internalSheet(
     : p.uses
         .map((u, i) => choose(u.label, t("Usage ", "Use ") + (i + 1)))
         .filter(Boolean);
+  const associations = pub
+    ? c.relationships.flatMap((relation) => {
+        if (relation.removed || ![0, 4].includes(relation.type)) return [];
+        const outgoing = relation.from === id;
+        if (!outgoing && relation.to !== id) return [];
+        if (outgoing ? !relation.publish : !relation.inverse) return [];
+        const targetId = outgoing ? relation.to : relation.from;
+        const target = c.articles.find((article) => article.id === targetId);
+        if (
+          d.archived ||
+          d.review !== 2 ||
+          !target?.identification ||
+          target.identification.archived ||
+          target.identification.review !== 2
+        )
+          return [];
+        const targetName =
+          (en && target.identification.translation) || target.name;
+        return [
+          {
+            label:
+              relation.type === 0
+                ? t(
+                    outgoing ? "Accessoire" : "Accessoire de",
+                    outgoing ? "Accessory" : "Accessory of",
+                  )
+                : t(
+                    outgoing ? "Conditionnement" : "Transporte",
+                    outgoing ? "Packed in" : "Carries",
+                  ),
+            code: target.code,
+            name: targetName,
+            capacity: relation.type === 4 && outgoing ? relation.qty : null,
+          },
+        ];
+      })
+    : [];
   if (pub) {
     if (d.archived || d.review !== 2)
       block(
@@ -288,6 +325,7 @@ export function internalSheet(
     short,
     detail,
     uses,
+    associations,
     specs: visible,
     warnings: pub ? [] : [...new Set([...warnings, ...missing])],
   };
@@ -324,6 +362,7 @@ export function sheetHTML(s: InternalSheet) {
  ${kpis.length ? `<div class="facts">${kpis.map((r) => `<div>${e(r.name)}<strong>${e(r.text)}</strong></div>`).join("")}</div>` : ""}
  ${s.short ? `<p><b>${e(s.short)}</b></p>` : ""}${s.detail}
  ${s.uses.length ? `<h2>${t("Applications et usages", "Applications and uses")}</h2>${s.uses.map(e).join(" · ")}` : ""}
+ ${s.associations.length ? `<h2>${t("Associations", "Relationships")}</h2><table><tbody>${s.associations.map((r) => `<tr><th>${e(r.label)}</th><td>${e(r.name)} · ${e(r.code)}${r.capacity === null ? "" : ` · ${t("Capacité", "Capacity")} ${r.capacity}`}</td></tr>`).join("")}</tbody></table>` : ""}
  ${!s.summary && s.specs.length ? `<h2>${t("Caractéristiques techniques", "Technical specifications")}</h2><table><thead><tr><th>${t("Propriété", "Property")}</th><th>${t("Valeur", "Value")}</th></tr></thead><tbody>${s.specs.map((r) => `<tr><th>${r.group ? e(r.group) + " · " : ""}${e(r.name)}</th><td>${e(r.text)}</td></tr>`).join("")}</tbody></table>` : ""}
  ${s.warnings.length ? `<aside>${t("À contrôler", "Check")} · ${s.warnings.map(e).join(", ")}</aside>` : ""}
  <footer>${s.publication ? [s.brand, s.model].filter(Boolean).map(e).join(" · ") : t("Document de travail · Ne pas diffuser", "Working document · Do not distribute")}<b>${e(s.code)} · R${s.revision}</b></footer></body></html>`;

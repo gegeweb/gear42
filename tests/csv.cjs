@@ -208,7 +208,135 @@ try {
   assert.equal(translatedAnswer.cells[0].text, "Connecteur XLR");
   assert.equal(translatedAnswer.cells[0].en, "XLR input");
 
-  service.update(imported.id, { ...imported, impedanceMeta: { locked: true } });
+  const supplierProperty = labelProperty;
+  const supplierField = "property:" + supplierProperty.id;
+  const supplierValue = "Vendor verified value";
+  const supplierSource = writeCsv({
+    headers: ["code", supplierField],
+    rows: [["DEMO-002", supplierValue]],
+  });
+  const supplierPlan = service.previewCsv(supplierSource);
+  supplierPlan.supplier = {
+    profile: "Fixture v1",
+    source: "supplier-fixture.csv",
+    lines: { 2: 2 },
+  };
+  supplierPlan.approved = { 2: [supplierField] };
+  supplierPlan.overrides = { 2: { [supplierField]: "Human corrected value" } };
+  const supplierResult = service.importCsv(supplierPlan);
+  const enriched = supplierResult.catalog.articles.find(
+    (article) => article.code === "DEMO-002",
+  );
+  const enrichedCell = enriched.answers.find(
+    (answer) => answer.property === supplierProperty.id,
+  ).cells[0];
+  assert.equal(enrichedCell.text, "Human corrected value");
+  assert.equal(
+    enrichedCell.meta.proofs.some((proof) =>
+      proof.reference.includes("supplier-fixture.csv"),
+    ),
+    true,
+  );
+  assert.equal(enrichedCell.meta.verification, "pending");
+  assert(
+    enrichedCell.meta.proofs.some((proof) =>
+      proof.reference.includes("ligne 2 · profil Fixture v1"),
+    ),
+  );
+  const supplierJournal = repo
+    .history(enriched.id)
+    .flatMap((revision) => revision.enrichment ?? []);
+  assert(
+    supplierJournal.some(
+      (decision) =>
+        decision.action === "correct" &&
+        decision.property === supplierProperty.id,
+    ),
+  );
+  const declinedSource = writeCsv({
+    headers: ["code", supplierField],
+    rows: [["DEMO-002", "Value deliberately deferred"]],
+  });
+  const declinedPlan = service.previewCsv(declinedSource);
+  declinedPlan.supplier = {
+    profile: "Fixture v1",
+    source: "supplier-fixture.csv",
+    lines: { 2: 2 },
+  };
+  declinedPlan.approved = { 2: [] };
+  declinedPlan.dispositions = { 2: { [supplierField]: "reject" } };
+  assert.equal(service.importCsv(declinedPlan).updated, 1);
+  assert.equal(
+    service
+      .open(catalog.id)
+      .articles.find((article) => article.code === "DEMO-002")
+      .answers.find((answer) => answer.property === supplierProperty.id)
+      .cells[0].text,
+    "Human corrected value",
+  );
+  assert(
+    repo
+      .history(enriched.id)
+      .flatMap((revision) => revision.enrichment ?? [])
+      .some(
+        (decision) =>
+          decision.action === "reject" &&
+          decision.property === supplierProperty.id,
+      ),
+  );
+  const deferredPlan = service.previewCsv(declinedSource);
+  deferredPlan.supplier = {
+    profile: "Fixture v1",
+    source: "supplier-fixture.csv",
+    lines: { 2: 2 },
+  };
+  deferredPlan.approved = { 2: [] };
+  deferredPlan.dispositions = { 2: { [supplierField]: "defer" } };
+  assert.equal(service.importCsv(deferredPlan).updated, 1);
+  assert(
+    repo
+      .history(enriched.id)
+      .flatMap((revision) => revision.enrichment ?? [])
+      .some(
+        (decision) =>
+          decision.action === "defer" &&
+          decision.property === supplierProperty.id,
+      ),
+  );
+  const identityReview = service.previewCsv(
+    writeCsv({
+      headers: ["code", "name"],
+      rows: [["DEMO-001", "Rejected supplier name"]],
+    }),
+  );
+  identityReview.supplier = {
+    profile: "Fixture v1",
+    source: "supplier-fixture.csv",
+    lines: { 2: 2 },
+  };
+  identityReview.approved = { 2: [] };
+  identityReview.dispositions = { 2: { name: "reject" } };
+  service.importCsv(identityReview);
+  assert(
+    repo
+      .history(
+        service
+          .open(catalog.id)
+          .articles.find((article) => article.code === "DEMO-001").id,
+      )
+      .flatMap((revision) => revision.enrichment ?? [])
+      .some(
+        (decision) => decision.name === "name" && decision.action === "reject",
+      ),
+  );
+
+  const currentImported = service
+    .open(catalog.id)
+    .articles.find((article) => article.id === imported.id);
+  service.update(imported.id, {
+    ...currentImported,
+    impedanceMeta: { locked: true },
+  });
   const protectedPlan = service.previewCsv(
     writeCsv({
       headers: ["code", "impedance_ohm"],

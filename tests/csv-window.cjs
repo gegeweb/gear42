@@ -4,15 +4,18 @@ const { mkdtempSync, readFileSync, rmSync, existsSync } = require("node:fs");
 const { join } = require("node:path");
 const { tmpdir } = require("node:os");
 const { parseCsv, writeCsv } = require("../dist/desktop/catalog-csv");
+const { readXlsx, writeXlsx } = require("../dist/desktop/xlsx");
 
 async function run() {
   const root = mkdtempSync(join(tmpdir(), "gear42-csv-ui-"));
-  const app = await _electron.launch({
-    args: ["--user-data-dir=" + join(root, "profile"), "."],
-    timeout: 12000,
-  });
+  const launch = () =>
+    _electron.launch({
+      args: ["--user-data-dir=" + join(root, "profile"), "."],
+      timeout: 12000,
+    });
+  let app = await launch();
   try {
-    const page = await app.firstWindow();
+    let page = await app.firstWindow();
     page.setDefaultTimeout(6000);
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();
@@ -30,6 +33,219 @@ async function run() {
     const exported = parseCsv(readFileSync(exportedPath, "utf8"));
     assert.ok(exported.rows.some((row) => row[0] === "'DEMO-001"));
     const family = exported.rows[0][exported.headers.indexOf("family_id")];
+
+    const xlsxPath = join(root, "catalog.xlsx");
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+    }, xlsxPath);
+    await click("Exporter en XLSX");
+    await page
+      .getByRole("status")
+      .getByText("Classeur XLSX enregistré.")
+      .waitFor();
+    assert.equal(readFileSync(xlsxPath).subarray(0, 2).toString(), "PK");
+    const xlsxBook = await readXlsx(readFileSync(xlsxPath));
+    assert.equal(xlsxBook.sheets[0].rows[0][0], "code");
+    const completePath = join(root, "catalog-complete.xlsx");
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+    }, completePath);
+    await click("Exporter toutes les tables en XLSX");
+    await page
+      .getByRole("status")
+      .getByText("Classeur complet XLSX enregistré.")
+      .waitFor();
+    assert.deepEqual(
+      (await readXlsx(readFileSync(completePath))).sheets.map(
+        (sheet) => sheet.name,
+      ),
+      ["Manifest", "Articles", "Answers", "Presentation", "Images"],
+    );
+    await app.evaluate(({ dialog }, directory) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [directory],
+      });
+    }, root);
+    await click("Exporter toutes les tables en CSV");
+    await page
+      .getByRole("status")
+      .getByText("Ensemble CSV complet enregistré.")
+      .waitFor();
+    const { readdirSync } = require("node:fs");
+    const bundleDirectory = join(
+      root,
+      readdirSync(root).find((name) => name.startsWith("Gear42-complete-")),
+    );
+    const articleCsvPath = join(bundleDirectory, "Articles.csv");
+    const completeCsv = parseCsv(
+      readFileSync(articleCsvPath, "utf8").replace(/^\uFEFF/, ""),
+    );
+    completeCsv.rows[0][completeCsv.headers.indexOf("name")] =
+      "Nom issu de l’ensemble CSV";
+    require("node:fs").writeFileSync(
+      articleCsvPath,
+      "\uFEFF" + writeCsv(completeCsv),
+    );
+    await app.evaluate(({ dialog }, directory) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [directory],
+      });
+    }, bundleDirectory);
+    await click("Choisir un ensemble CSV et prévisualiser");
+    await page
+      .getByText("Aperçu · " + require("node:path").basename(bundleDirectory), {
+        exact: true,
+      })
+      .waitFor();
+    await page.getByText("Modification · 1", { exact: true }).waitFor();
+    await click("Appliquer les lignes valides");
+    await page
+      .getByRole("status")
+      .getByText(/Import enregistré/)
+      .waitFor();
+    const completeBook = await readXlsx(readFileSync(completePath));
+    const articlesSheet = completeBook.sheets.find(
+      (sheet) => sheet.name === "Articles",
+    );
+    articlesSheet.rows[1][3] = "Nom modifié par XLSX complet";
+    require("node:fs").writeFileSync(
+      completePath,
+      await writeXlsx(
+        completeBook.sheets.map((sheet) => ({
+          name: sheet.name,
+          rows: sheet.rows,
+        })),
+      ),
+    );
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [filePath],
+      });
+    }, completePath);
+    await click("Choisir un XLSX et prévisualiser");
+    await page
+      .getByText("Aperçu · catalog-complete.xlsx", { exact: true })
+      .waitFor();
+    await page.getByText("Modification · 1", { exact: true }).waitFor();
+    await click("Appliquer les lignes valides");
+    await page
+      .getByRole("status")
+      .getByText(/Import enregistré · 0 création\(s\), 1 modification\(s\)/)
+      .waitFor();
+
+    const supplierPath = join(root, "supplier-fixture.csv");
+    require("node:fs").writeFileSync(
+      supplierPath,
+      "code;name\r\nDEMO-001;Nom fournisseur\r\n",
+    );
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [filePath],
+      });
+    }, supplierPath);
+    await click("Choisir un fichier fournisseur CSV");
+    await page
+      .getByText("supplier-fixture.csv · 1 lignes", { exact: true })
+      .waitFor();
+    await page.getByLabel("Nom du profil").fill("Fournisseur fixture");
+    await page.getByLabel("Séparateur fournisseur").selectOption(";");
+    await click("Enregistrer le profil");
+    await page
+      .getByRole("status")
+      .getByText("Profil fournisseur enregistré sur cet appareil.")
+      .waitFor();
+    const savedProfiles = await page.evaluate(() =>
+      Object.entries(localStorage).filter(([key]) =>
+        key.startsWith("gear42.supplierProfiles."),
+      ),
+    );
+    assert.equal(savedProfiles.length, 1);
+    assert.equal(
+      JSON.parse(savedProfiles[0][1])[0].name,
+      "Fournisseur fixture",
+    );
+    assert.equal(JSON.parse(savedProfiles[0][1])[0].delimiter, ";");
+    await click("Prévisualiser l’enrichissement");
+    await page.getByText("Modification · 1", { exact: true }).waitFor();
+    await page.getByLabel("Valeur corrigée name").fill("Nom corrigé par revue");
+    await click("Appliquer les lignes valides");
+    await page
+      .getByRole("status")
+      .getByText(/Import enregistré/)
+      .waitFor();
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    page.setDefaultTimeout(6000);
+    page.on("dialog", (dialog) => dialog.accept());
+    await page.getByLabel("Catalogue").selectOption({ label: "CSV UI" });
+    await click("Échanges CSV");
+    await page
+      .getByLabel("Profil fournisseur enregistré")
+      .selectOption("Fournisseur fixture");
+    for (const outcome of ["reject", "defer"]) {
+      await app.evaluate(({ dialog }, filePath) => {
+        dialog.showOpenDialog = async () => ({
+          canceled: false,
+          filePaths: [filePath],
+        });
+      }, supplierPath);
+      await click("Choisir un fichier fournisseur CSV");
+      await click("Prévisualiser l’enrichissement");
+      await page.getByText("Modification · 1", { exact: true }).waitFor();
+      await page.getByLabel("Inclure name").uncheck();
+      await page.getByLabel("Décision name").selectOption(outcome);
+      await click("Appliquer les lignes valides");
+      await page
+        .getByRole("status")
+        .getByText(/Import enregistré/)
+        .waitFor();
+    }
+    xlsxBook.sheets[0].rows[1][1] = "X8 XLSX modifiée";
+    require("node:fs").writeFileSync(
+      xlsxPath,
+      await writeXlsx(
+        xlsxBook.sheets.map((sheet) => ({
+          name: sheet.name,
+          rows: sheet.rows,
+        })),
+      ),
+    );
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [filePath],
+      });
+    }, xlsxPath);
+    await click("Choisir un XLSX et prévisualiser");
+    await page.getByText("Aperçu · catalog.xlsx", { exact: true }).waitFor();
+    await page.getByText("Modification · 1", { exact: true }).waitFor();
+    await click("Appliquer les lignes valides");
+    await page
+      .getByRole("status")
+      .getByText(/Import enregistré · 0 création\(s\), 1 modification\(s\)/)
+      .waitFor();
+
+    const legacyPath = join(root, "legacy-as-xlsx.xlsx");
+    require("node:fs").writeFileSync(
+      legacyPath,
+      Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]),
+    );
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [filePath],
+      });
+    }, legacyPath);
+    await click("Choisir un XLSX et prévisualiser");
+    await page
+      .getByRole("alert")
+      .getByText("Classeur XLSX invalide ou non pris en charge.")
+      .waitFor();
 
     const importPath = join(root, "import.csv");
     const importSource = writeCsv({

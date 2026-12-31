@@ -41,10 +41,11 @@ async function run() {
     }
     async function pdfContent(path) {
       const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-      const pdf = await getDocument({
+      const loadingTask = getDocument({
         data: new Uint8Array(readFileSync(path)),
         useSystemFonts: true,
-      }).promise;
+      });
+      const pdf = await loadingTask.promise;
       try {
         const pages = [];
         for (let page = 1; page <= pdf.numPages; page++) {
@@ -53,7 +54,7 @@ async function run() {
         }
         return { pages: pdf.numPages, text: pages.join("\n") };
       } finally {
-        await pdf.destroy();
+        await loadingTask.destroy();
       }
     }
     const french = await pdfContent(await generate("gear42-public-fr"));

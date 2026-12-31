@@ -94,7 +94,7 @@ async function test() {
     };
     await preview("consultation");
     const tab = (name) => w.getByRole("tab", { name, exact: true }).click();
-    assert.equal(await w.getByRole("tab").count(), 5);
+    assert.equal(await w.getByRole("tab").count(), 4);
     await tab("Documentation");
     await w.getByText("9 ressources").waitFor();
     await preview("media");
@@ -156,39 +156,13 @@ async function test() {
     await preview("associations");
     assert.equal(await w.locator(".assoc-group").count(), 6);
     await click("+ Association");
-    await field("Article cible").selectOption("ACC-01");
-    await w.getByText("Association déjà présente").waitFor();
-    await field("Article cible").selectOption("CAB-01");
-    await click("Ajouter au brouillon");
-    await field("Quantité").fill("3");
-    await click("Câble de liaison ↗");
-    await click("← Retour aux associations");
-    assert.equal(await field("Quantité").inputValue(), "3");
-    await field("Rechercher une association").fill("FLY/");
-    await click("Détail · BOX-0 · Se transporte dans");
-    await field("Capacité").fill("4");
-    await tab("Logistique");
-    await expand("Conditionnements et chargements");
-    await w.getByText(/Capacité 4 · 0,2304/).waitFor();
-    await tab("Technique");
-    await tab("Identification");
-    assert.equal(await field("Modèle").inputValue(), "X12");
+    assert.equal(await field("Article cible").locator("option").count(), 1);
+    await click("Annuler cet ajout");
     w.once("dialog", (d) => d.accept());
     await click("Annuler");
-    await tab("Associations");
-    await w.getByText("11 associations", { exact: true }).waitFor();
-    await preview("associations-x8");
+    assert.equal(await w.getByRole("tab", { name: "Associations" }).count(), 0);
     await tab("Logistique");
-    await w.getByText("226 kg", { exact: true }).waitFor();
-    await w.getByText("0,9216 m³", { exact: true }).waitFor();
     await preview("logistique");
-    await field("Quantité").fill("7");
-    await w.getByText(/Brut inconnu/).waitFor();
-    await w.getByRole("button", { name: /Calculateur avancé/ }).click();
-    await w.getByText(/Affecté · 7/).waitFor();
-    await click("Comparer");
-    await w.getByText(/Poids brut · 2/).waitFor();
-    await field("Quantité").fill("8");
     await tab("Technique");
     await w.getByText("8 Ω").waitFor();
     await click("Modifier");
@@ -522,7 +496,6 @@ async function test() {
     await field("Unit value").fill("42.50");
     await field("Quantity").fill("2");
     await w.getByText(/85.00/).waitFor();
-    await field("Linked item").selectOption({ index: 1 });
     await preview("licence");
     await click("Save");
     await w.getByText(/Intangible · no dimensions/).waitFor();
@@ -531,29 +504,6 @@ async function test() {
     await click("View");
     await tab("Logistics");
     await w.getByText(/42.50/).first().waitFor();
-    await tab("Associations");
-    await w.getByText("Accessory of", { exact: true }).waitFor();
-    await click("Edit");
-    await click("+ Association");
-    await field("Target item").selectOption("CAB-01");
-    await click("Add to draft");
-    await click("Save");
-    await click("History");
-    await w.getByText(/CAB-01.*Added/).waitFor();
-    await preview("associations-en");
-    await click("Edit");
-    await click("Details · CAB-01 · Has accessory");
-    await click("Replace");
-    await field("Target item").selectOption("ACC-02");
-    await field("Replacement reason").fill("Test");
-    await click("Confirm replacement");
-    await click("Save");
-    await click("Edit");
-    await click("History");
-    await w.getByPlaceholder("Restore reason").fill("Test restore");
-    await click("Restore");
-    await click("Save");
-    await w.getByText("CAB-01", { exact: true }).waitFor();
     await click("Close");
     await click("About");
     await checkLogo("dialog", "light");
@@ -564,6 +514,108 @@ async function test() {
       .getByText(`${version} · ${author} · ${license}`, { exact: true })
       .waitFor();
     await click("×");
+    let catalogSnapshot = await catalog.evaluate(async () => {
+      const ids = await window.gear.list();
+      return window.gear.open(ids[0].id);
+    });
+    const equipmentId = catalogSnapshot.articles.find(
+      (a) => a.identification.kind === 0,
+    ).id;
+    async function createRelationTarget(name, kind, code) {
+      const result = await catalog.evaluate(
+        async ({ catalogId, family, name, kind, code }) =>
+          window.gear.articleAction({
+            type: "create",
+            catalog: catalogId,
+            family,
+            name,
+            kind,
+            brand: "",
+            model: "",
+            code,
+            automatic: false,
+          }),
+        {
+          catalogId: catalogSnapshot.id,
+          family: catalogSnapshot.articles[0].family_id,
+          name,
+          kind,
+          code,
+        },
+      );
+      catalogSnapshot = result.catalog;
+      return result.catalog.articles.find(
+        (article) => article.id === result.created,
+      ).code;
+    }
+    const accessoryCode = await createRelationTarget(
+      "Cable test",
+      1,
+      "UI-ASSOC-ACC",
+    );
+    const packageCode = await createRelationTarget(
+      "Flight case test",
+      2,
+      "UI-ASSOC-CASE",
+    );
+    const openByCode = (code) => {
+      const article = catalogSnapshot.articles.find((row) => row.code === code);
+      assert(article);
+      return openSheet(() =>
+        catalog.evaluate((id) => window.gear.showArticle(id), article.id),
+      );
+    };
+    const openById = (id) =>
+      openSheet(() =>
+        catalog.evaluate((key) => window.gear.showArticle(key), id),
+      );
+    await openById(equipmentId);
+    await click("Edit");
+    await tab("Associations");
+    await click("+ Association");
+    await field("Target item").selectOption({
+      label: `${accessoryCode} · Cable test`,
+    });
+    await click("Add to draft");
+    await click("+ Association");
+    await field("Relationship").selectOption("4-0");
+    await field("Target item").selectOption({
+      label: `${packageCode} · Flight case test`,
+    });
+    await click("Add to draft");
+    const packageRow = w.locator(".assoc-row").filter({ hasText: packageCode });
+    await field("Capacity").fill("2");
+    await click("★ Preferred packaging");
+    await click("Save");
+    await w.getByText(accessoryCode, { exact: true }).waitFor();
+    await w.locator(".assoc-title").filter({ hasText: "Packaging" }).click();
+    await w.getByText(packageCode, { exact: true }).waitFor();
+    await w.getByLabel("Find a link").fill(packageCode);
+    assert.equal(await w.locator(".assoc-row").count(), 1);
+    await click("Close");
+    await openByCode(accessoryCode);
+    await tab("Associations");
+    await w.getByText("Accessory of", { exact: true }).waitFor();
+    await click("Edit");
+    await w.locator(".assoc-row").getByRole("button").last().click();
+    await field("Internal note").fill("Shared relation note");
+    await click("Save");
+    await click("Close");
+    await openById(equipmentId);
+    await tab("Associations");
+    await w
+      .locator(".assoc-row")
+      .filter({ hasText: accessoryCode })
+      .getByRole("button")
+      .last()
+      .click();
+    assert.equal(
+      await field("Internal note").inputValue(),
+      "Shared relation note",
+    );
+    await w.locator(".assoc-title").filter({ hasText: "Packaging" }).click();
+    await w.getByText(/Capacity 2/).waitFor();
+    await click("Close");
     await click("+ Catalog");
     await w.locator("dialog input").fill("B");
     await click("Create demo");

@@ -299,7 +299,7 @@ export function ArticleDialog({
   const links = editing ? draftLinks : latest.links;
   const { changed, affected } = delta(graph, links);
   const activeLinks = links.filter((l) => !l.removed && touches(l, item.id));
-  const options = targets(catalog, t).map((a) =>
+  const options = targets(catalog).map((a) =>
     a.id === item.id
       ? {
           ...a,
@@ -851,6 +851,7 @@ export function ArticleDialog({
       const committed = { ...demo, review: review ? 1 : demo.review };
       const { freight, ...values } = committed;
       const identification = { ...values, kind: freight.kind };
+      const relationshipDraft = saveLinks(catalog, item.id, graph, links);
       const data =
         decided ||
         photoChanged ||
@@ -859,7 +860,9 @@ export function ArticleDialog({
         contentChanged ||
         copyChanged ||
         !equal(physical, item.physical) ||
-        JSON.stringify(identification) !== JSON.stringify(item.identification)
+        JSON.stringify(identification) !==
+          JSON.stringify(item.identification) ||
+        !!relationshipDraft
           ? {
               ...draft,
               enrichment: decided ? assistance.decisions : undefined,
@@ -906,10 +909,10 @@ export function ArticleDialog({
               impedance: digital ? item.impedance : impedance,
               impedanceInput: digital ? item.impedanceInput : tech.input,
               net_kg: digital ? item.net_kg : net_kg,
+              relationshipDraft,
             }
           : undefined;
 
-      saveLinks(catalog, item.id, graph, links);
       commitIdentity(catalog, item, committed);
       if (mediaChanged)
         mediaStore.set(key, {
@@ -1351,11 +1354,6 @@ export function ArticleDialog({
             change={setLinks}
             editing={editing}
             t={t}
-            principal={current.freight.principal}
-            pin={(principal) => {
-              update({ ...demo, freight: { ...demo.freight, principal } });
-              setSim({ ...sim, choice: -1 });
-            }}
           />
         )}
         {active === "documents" && (

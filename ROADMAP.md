@@ -16,14 +16,14 @@ Le report des catalogues PDF multiproduits, des collections et des plans de char
 
 La 0.3.0 fournit déjà le dictionnaire, les sources et l’aperçu FR/EN nécessaires à une première fiche.
 
-| Jalon | Résultat pour l’utilisateur | Recette décisive |
-|---|---|---|
+| Jalon                        | Résultat pour l’utilisateur                                                                                        | Recette décisive                                                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | [0.4.0](docs/feuille-0.4.md) | Base article, CSV simple dans les deux sens, image principale, enrichissement assisté et fiche PDF A4 individuelle | Importer une référence, examiner une proposition sourcée, valider, rouvrir et générer un vrai PDF conforme aux données enregistrées. |
-| 0.5.0 | Échanges complets CSV et Excel, profils fournisseurs, enrichissement par lots supervisés | Réimporter propriétés multiples, traductions et références d’images sans doublon ni effacement implicite. |
-| 0.6.0 | [Accessoires et conditionnements](docs/associations-logistique.md), dont les flight-cases | Retrouver accessoires, caisses et capacités depuis les deux articles et sélectionner les relations publiables sur la fiche. |
-| 0.7.0 | [Ensembles, compatibilités et calculateur logistique](docs/associations-logistique.md) | Comparer des conditionnements et restituer sur la fiche les caractéristiques de transport validées. |
-| Jusqu’à 1.0 | Fiabilité, performances et distribution multiplateforme | Rejouer le parcours catalogue → enrichissement → validation → PDF sur les plateformes cibles. |
-| V2 envisagée | Médiathèque, gestion documentaire, collections, catalogues PDF, bibliothèque logistique et plans de chargement | Réutiliser les identités, images, preuves, modèles de fiche et révisions déjà conservés. |
+| [0.5.0](docs/feuille-0.5.md) | ✅ Validée localement — échanges complets CSV/XLSX, profils fournisseurs et revue par lots supervisée               | Réimporter réponses complexes, traductions et références d’images sans doublon ni effacement implicite.                              |
+| [0.6.0](docs/feuille-0.6.md) | ✅ Validée localement — [Accessoires et conditionnements](docs/associations-logistique.md), dont les flight-cases | Retrouver accessoires, caisses et capacités depuis les deux articles et sélectionner les relations publiables sur la fiche.          |
+| 0.7.0                        | [Ensembles, compatibilités et calculateur logistique](docs/associations-logistique.md)                             | Comparer des conditionnements et restituer sur la fiche les caractéristiques de transport validées.                                  |
+| Jusqu’à 1.0                  | Fiabilité, performances et distribution multiplateforme                                                            | Rejouer le parcours catalogue → enrichissement → validation → PDF sur les plateformes cibles.                                        |
+| V2 envisagée                 | Médiathèque, gestion documentaire, collections, catalogues PDF, bibliothèque logistique et plans de chargement     | Réutiliser les identités, images, preuves, modèles de fiche et révisions déjà conservés.                                             |
 
 ### Recette 0.4.0 · Étape 1 terminée
 
@@ -39,9 +39,15 @@ Schéma 9, filtres de suivi, accès aux valeurs manquantes et image principale i
 
 ### Échanges complets prévus pour la 0.5.0
 
-- **Échanges.** Proposer CSV UTF-8 et XLSX en lecture et écriture. Ajouter un profil de compatibilité pour le format binaire historique XLS, distinct de XLSX, en import et export. Tester sur fichiers représentatifs avant de retenir la bibliothèque. Refuser les dépassements des limites XLS avec un diagnostic et proposer XLSX. Ne jamais renommer simplement une extension. Préserver les codes comme texte et neutraliser les formules actives.
+**0.5.0 validée localement :** profil simple XLSX, import transactionnel complet `gear42.complete/1` en XLSX et CSV coordonné, profils fournisseur locaux versionnés et revue par champ avec acceptation, correction, refus ou report. Les tests métier et Electron couvrent la provenance, la persistance du profil après redémarrage, les réponses complexes et les limites de lecture. La recette a été exécutée sur macOS arm64. Aucun commit, tag ou publication n’a été créé. Voir l’[étape détaillée 0.5.0](docs/feuille-0.5.md).
+
+- **Échanges.** Proposer CSV UTF-8 et XLSX en lecture et écriture. Le XLS binaire historique est exclu du périmètre 0.5.0. Détecter le type réel et refuser une extension incohérente ; ne jamais renommer un fichier pour simuler une conversion. Préserver les codes comme texte et neutraliser les formules actives.
 - **Intégrité.** Prévoir un format simple par article et un format complet avec tables liées, feuilles Excel ou fichiers CSV coordonnés. Rapprocher d’abord les identités connues, puis proposer les correspondances par codes, marque et SKU. Prévisualiser créations, modifications, conflits et rejets. Une cellule vide conserve l’existant par défaut. Exiger une action explicite pour effacer. Respecter verrous, révisions et preuves, journaliser le lot et tester le retour arrière. Un export de données ne remplace pas une sauvegarde.
 - **Enrichissement par lots.** Étendre la revue unitaire de la 0.4 aux profils fournisseurs et aux traitements multiples. Le niveau assisté reste le défaut. Les niveaux supérieurs exigent un choix explicite. Le contrôle humain des données de sécurité demeure obligatoire.
+
+### Accessoires et conditionnements · 0.6.0 validée localement
+
+La migration SQLite 10→11, les liens persistants, leur journal append-only, la préférence, la recherche depuis les deux fiches et leur publication filtrée dans le PDF sont implémentés et testés. Les jalons 0.5.0 et 0.6.0 sont validés localement ; leur clôture Git est documentée dans la [feuille détaillée 0.6.0](docs/feuille-0.6.md). Aucune publication distante n’a été effectuée.
 
 ## Vérification du premier jalon
 

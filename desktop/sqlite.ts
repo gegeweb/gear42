@@ -9,13 +9,14 @@ import { library } from "./presentation-store";
 import { directory, token, editDirectory } from "./registry";
 import type { Edit } from "./directory";
 import { upgrade, populate, addDetails } from "./migration";
-import { articles, families, save } from "./identification";
+import { articles, families, record, save } from "./identification";
 import { DatabaseSync } from "node:sqlite";
 import { renameSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Details, Repository, Snapshot, Locale, Theme } from "./service";
+import type { Relationship, RelationshipEvent } from "./relationships";
 function connect(path: string, readOnly = false) {
   const db = new DatabaseSync(path, { readOnly });
   db.exec(
@@ -145,6 +146,40 @@ export class SQLite implements Repository {
         );
         if (thumb) thumbnails[a.image.id] = thumb;
       }
+    const relationships = db
+      .prepare("SELECT * FROM catalog_relation ORDER BY rowid")
+      .all()
+      .map((row): Relationship => ({
+        id: String(row.id),
+        from: String(row.from_article),
+        to: String(row.to_article),
+        type: row.kind === "PACKAGED_IN" ? 4 : 0,
+        qty:
+          row.kind === "PACKAGED_IN" ? Number(row.capacity) : Number(row.qty),
+        option: Number(row.option),
+        condition: String(row.condition),
+        note: String(row.note),
+        proof: String(row.proof),
+        publish: !!row.publish_from,
+        inverse: !!row.publish_to,
+        removed: String(row.removed_at ?? ""),
+        reason: String(row.removal_reason),
+        revision: Number(row.revision),
+        preferred: !!row.preferred,
+      }));
+    const relationshipEvents = db
+      .prepare(
+        "SELECT * FROM catalog_relation_event ORDER BY occurred_at DESC,id",
+      )
+      .all()
+      .map((row): RelationshipEvent => ({
+        id: String(row.id),
+        relation: String(row.relation_id),
+        revision: Number(row.revision),
+        date: String(row.occurred_at),
+        reason: String(row.reason),
+        snapshot: JSON.parse(String(row.snapshot)),
+      }));
     return {
       nextReference: String(
         db.prepare("SELECT next_ref FROM catalog").get()!.next_ref,
@@ -156,6 +191,8 @@ export class SQLite implements Repository {
       ...db.prepare("SELECT name,locale,theme FROM catalog").get(),
       families: families(db),
       articles: items,
+      relationships,
+      relationshipEvents,
       thumbnails,
     } as unknown as Snapshot;
   }
@@ -282,6 +319,168 @@ export class SQLite implements Repository {
       write();
     }
     this.pending = undefined;
+  }
+  saveRelationships(
+    articleId: string,
+    draft: import("./relationships").RelationshipDraft,
+  ) {
+    const db = this.db!;
+    if (!this.transactionDepth)
+      throw Error("Relationship save requires a transaction");
+    if (!draft || !Array.isArray(draft.links) || draft.links.length > 500)
+      throw Error("Invalid relationship draft");
+    const articleRevisions = draft.articleRevisions;
+    if (!articleRevisions || typeof articleRevisions !== "object")
+      throw Error("Invalid relationship revisions");
+    const batch = randomUUID();
+    const relationsNow = this.read().relationships;
+    const changed = draft.links.filter((next) => {
+      const previous = relationsNow.find((row) => row.id === next.id);
+      return JSON.stringify(previous) !== JSON.stringify(next);
+    });
+    if (!changed.length) return;
+    for (const next of changed) {
+      if (next.type !== 4 || !next.preferred || next.removed) continue;
+      const prior = relationsNow.find(
+        (row) =>
+          row.type === 4 &&
+          row.from === next.from &&
+          row.preferred &&
+          !row.removed &&
+          row.id !== next.id,
+      );
+      if (
+        prior &&
+        !changed.some((row) => row.id === prior.id && !row.preferred)
+      )
+        throw Error("Clear the previous preferred package in the same draft");
+    }
+    const touched = new Set<string>();
+    const beforeArticles = new Map<
+      string,
+      ReturnType<typeof articles>[number]
+    >();
+    for (const next of changed) {
+      if (
+        !next ||
+        !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          next.id,
+        ) ||
+        ![0, 4].includes(next.type) ||
+        ![next.from, next.to].includes(articleId) ||
+        !Number.isInteger(next.revision) ||
+        !Number.isSafeInteger(next.qty) ||
+        next.qty < 1 ||
+        !Number.isInteger(next.option) ||
+        next.option < 0 ||
+        next.option > 2 ||
+        ![
+          next.condition,
+          next.note,
+          next.proof,
+          next.reason,
+          next.removed,
+        ].every((value) => typeof value === "string" && value.length <= 2000)
+      )
+        throw Error("Invalid relationship");
+      for (const endpoint of [next.from, next.to]) {
+        if (!articleRevisions[endpoint])
+          throw Error("Missing relationship revision");
+        if (!touched.has(endpoint)) {
+          const prior = articles(db, endpoint)[0];
+          if (!prior) throw Error("Unknown relationship article");
+          const expected = articleRevisions[endpoint];
+          const validRevision =
+            prior.revision === expected ||
+            (endpoint === articleId && prior.revision === expected + 1);
+          if (!validRevision) throw Error("Stale relationship article");
+          beforeArticles.set(endpoint, prior);
+          touched.add(endpoint);
+        }
+      }
+      const before = relationsNow.find((row) => row.id === next.id);
+      if (before && before.revision !== next.revision)
+        throw Error("Stale relationship revision");
+      if (
+        before &&
+        (before.from !== next.from ||
+          before.to !== next.to ||
+          before.type !== next.type)
+      )
+        throw Error("Relationship endpoints and type are immutable");
+      if (!before && next.revision !== 0)
+        throw Error("Invalid new relationship revision");
+      if (next.type === 4 && next.preferred && next.removed)
+        throw Error("Removed package cannot be preferred");
+      if (next.type === 0 && next.preferred)
+        throw Error("Accessory cannot be a preferred package");
+      if (next.removed && !next.reason.trim())
+        throw Error("Relationship removal requires a reason");
+    }
+    const now = new Date().toISOString();
+    const insert = db.prepare(`INSERT INTO catalog_relation(
+      id,from_article,to_article,kind,revision,qty,option,capacity,condition,note,proof,
+      publish_from,publish_to,preferred,removed_at,removal_reason
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    const update = db.prepare(`UPDATE catalog_relation SET
+      from_article=?,to_article=?,kind=?,revision=?,qty=?,option=?,capacity=?,condition=?,note=?,proof=?,
+      publish_from=?,publish_to=?,preferred=?,removed_at=?,removal_reason=? WHERE id=? AND revision=?`);
+    const event = db.prepare(
+      "INSERT INTO catalog_relation_event VALUES(?,?,?,?,?,?)",
+    );
+    for (const next of changed) {
+      const before = relationsNow.find((row) => row.id === next.id);
+      const revision = (before?.revision ?? 0) + 1;
+      const values = [
+        next.from,
+        next.to,
+        next.type === 4 ? "PACKAGED_IN" : "HAS_ACCESSORY",
+        revision,
+        next.type === 4 ? 1 : next.qty,
+        next.option,
+        next.type === 4 ? next.qty : null,
+        next.condition,
+        next.note,
+        next.proof,
+        Number(next.publish),
+        Number(next.inverse),
+        Number(next.preferred),
+        next.removed ? now : null,
+        next.removed ? next.reason || next.removed : "",
+      ] as const;
+      if (before) {
+        const result = update.run(...values, next.id, before.revision);
+        if (result.changes !== 1) throw Error("Stale relationship revision");
+      } else insert.run(next.id, ...values);
+      const saved = { ...next, revision, removed: next.removed ? now : "" };
+      event.run(
+        randomUUID(),
+        next.id,
+        revision,
+        now,
+        next.reason || "",
+        JSON.stringify(saved),
+      );
+    }
+    for (const [endpoint, before] of beforeArticles) {
+      if (
+        endpoint === articleId &&
+        before.revision === articleRevisions[endpoint] + 1
+      )
+        continue;
+      const result = db
+        .prepare(
+          `UPDATE article SET revision=revision+1,
+        review_status=CASE WHEN review_status='validated' THEN 'pending_review' ELSE review_status END
+        WHERE id=? AND revision=?`,
+        )
+        .run(endpoint, before.revision);
+      if (result.changes !== 1)
+        throw Error(
+          `Stale relationship article ${endpoint}: expected ${before.revision}, found ${articles(db, endpoint)[0]?.revision}`,
+        );
+      record(db, articles(db, endpoint)[0], batch, "shared", before);
+    }
   }
   preferences(locale: Locale, theme: Theme) {
     this.db!.prepare("UPDATE catalog SET locale=?,theme=?").run(locale, theme);

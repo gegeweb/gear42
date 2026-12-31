@@ -1,15 +1,15 @@
 {
   "name": "gear42",
   "productName": "Gear42",
-  "version": "0.4.0",
+  "version": "0.6.0",
   "private": true,
   "author": "Gérald Niel",
   "license": "GPL-3.0-or-later",
   "main": "dist/desktop/main.js",
   "scripts": {
-    "build": "tsc && vite build --base=./ --outDir dist/web",
+    "build": "tsc && node scripts/copy-workers.cjs && vite build --base=./ --outDir dist/web",
     "start": "npm run build && electron .",
-    "test": "tsc && node --test tests/catalog.cjs tests/catalog-items.cjs tests/migration.cjs tests/registry.cjs tests/presentation.cjs tests/history.cjs tests/search.cjs tests/schema-v3.cjs tests/measures.cjs tests/nomenclature.cjs tests/answers.cjs tests/image.cjs tests/csv.cjs",
+    "test": "tsc && node --test tests/catalog.cjs tests/catalog-items.cjs tests/migration.cjs tests/registry.cjs tests/presentation.cjs tests/history.cjs tests/search.cjs tests/schema-v3.cjs tests/measures.cjs tests/nomenclature.cjs tests/answers.cjs tests/image.cjs tests/csv.cjs tests/xlsx.cjs",
     "test:ui:search": "npm run build && node tests/search-window.cjs",
     "test:ui:items": "npm run build && node tests/catalog-items-window.cjs",
     "test:ui:technical": "npm run build && node tests/technical-window.cjs",
@@ -20,7 +20,8 @@
     "test:ui": "npm run build && node tests/window.cjs"
   },
   "dependencies": {
-    "pdfjs-dist": "^5.7.284",
+    "@office-kit/xlsx": "0.28.1",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
@@ -28,7 +29,7 @@
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "electron": "^41.0.0",
+    "electron": "45.8.3",
     "playwright-core": "^1.56.0",
     "prettier": "^3.6.0",
     "typescript": "~5.9.3",

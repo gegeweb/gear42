@@ -484,7 +484,7 @@ function App() {
         <Dialog close={() => show(false)}>
           {logo}
           <h2>Gear42 — Don't PIMic!</h2>
-          <p>0.3.0 · Gérald Niel · GPL-3.0-or-later</p>
+          <p>0.6.0 · Gérald Niel · GPL-3.0-or-later</p>
         </Dialog>
       )}
     </main>

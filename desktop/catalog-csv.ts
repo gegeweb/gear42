@@ -39,6 +39,10 @@ export type CsvImportPlan = {
   batch: string;
   rows: CsvImportRow[];
   warnings: string[];
+  supplier?: { profile: string; source: string; lines: Record<string, number> };
+  approved?: Record<string, string[]>;
+  overrides?: Record<string, Record<string, string>>;
+  dispositions?: Record<string, Record<string, "reject" | "defer">>;
 };
 
 function decimal(value: string, allowNegative = false) {

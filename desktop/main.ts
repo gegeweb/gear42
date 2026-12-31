@@ -17,6 +17,9 @@ import {
   renameSync,
   unlinkSync,
   statSync,
+  lstatSync,
+  mkdirSync,
+  rmSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { SQLite } from "./sqlite";
@@ -200,6 +203,85 @@ app.whenReady().then(() => {
       name: basename(result.filePaths[0]),
       source,
     };
+  });
+  ipcMain.handle("chooseCsvBundle", async (e) => {
+    if (e.senderFrame !== page.mainFrame || !active) throw Error("Forbidden");
+    const result = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
+    if (result.canceled || !result.filePaths[0]) return;
+    const directory = result.filePaths[0];
+    const names = ["Manifest.csv", "Articles.csv", "Answers.csv", "Presentation.csv", "Images.csv"];
+    const files: Record<string, string> = {};
+    let total = 0;
+    for (const name of names) {
+      const path = join(directory, name);
+      const stat = lstatSync(path);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 16 * 1024 * 1024)
+        throw Error("Invalid CSV bundle file");
+      total += stat.size;
+      if (total > 16 * 1024 * 1024) throw Error("CSV bundle exceeds 16 MiB");
+      files[name] = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path));
+    }
+    return { name: basename(directory), files };
+  });
+  ipcMain.handle("saveCsvBundle", async (e, files: Record<string, string>) => {
+    if (e.senderFrame !== page.mainFrame || !active || !files || typeof files !== "object") throw Error("Forbidden");
+    const names = ["Manifest.csv", "Articles.csv", "Answers.csv", "Presentation.csv", "Images.csv"];
+    if (Object.keys(files).sort().join("|") !== [...names].sort().join("|") || names.some((name) => typeof files[name] !== "string")) throw Error("Invalid CSV bundle");
+    const total = names.reduce((size, name) => size + Buffer.byteLength(files[name], "utf8"), 0);
+    if (total > 16 * 1024 * 1024) throw Error("CSV bundle exceeds 16 MiB");
+    const result = await dialog.showOpenDialog(win, { properties: ["openDirectory", "createDirectory"] });
+    if (result.canceled || !result.filePaths[0]) return false;
+    const id = randomUUID();
+    const temporary = join(result.filePaths[0], ".gear42-" + id + ".tmp");
+    const destination = join(result.filePaths[0], "Gear42-complete-" + new Date().toISOString().replace(/[:.]/g, "-") + "-" + id.slice(0, 8));
+    mkdirSync(temporary);
+    try {
+      for (const name of names) writeFileSync(join(temporary, name), "\uFEFF" + files[name], { encoding: "utf8", flag: "wx" });
+      renameSync(temporary, destination);
+      return true;
+    } catch (error) {
+      rmSync(temporary, { recursive: true, force: true });
+      throw error;
+    }
+  });
+  ipcMain.handle("chooseXlsx", async (e) => {
+    if (e.senderFrame !== page.mainFrame || !active) throw Error("Forbidden");
+    const result = await dialog.showOpenDialog(win, {
+      properties: ["openFile"],
+      filters: [{ name: "Excel Open XML (XLSX)", extensions: ["xlsx"] }],
+    });
+    if (result.canceled) return;
+    const path = result.filePaths[0];
+    if (statSync(path).size > 16 * 1024 * 1024)
+      throw Error("XLSX exceeds 16 MiB");
+    return { name: basename(path), bytes: readFileSync(path) };
+  });
+  ipcMain.handle("saveXlsx", async (e, bytes: Uint8Array) => {
+    if (
+      e.senderFrame !== page.mainFrame ||
+      !active ||
+      !(bytes instanceof Uint8Array)
+    )
+      throw Error("Forbidden");
+    if (bytes.byteLength > 16 * 1024 * 1024) throw Error("XLSX exceeds 16 MiB");
+    const result = await dialog.showSaveDialog(win, {
+      defaultPath: "gear42-catalog.xlsx",
+      filters: [{ name: "Excel Open XML (XLSX)", extensions: ["xlsx"] }],
+    });
+    if (result.canceled || !result.filePath) return false;
+    const temporary = result.filePath + "." + randomUUID() + ".tmp";
+    try {
+      writeFileSync(temporary, bytes, { flag: "wx" });
+      renameSync(temporary, result.filePath);
+      return true;
+    } catch (error) {
+      try {
+        unlinkSync(temporary);
+      } catch {
+        /* no temporary file */
+      }
+      throw error;
+    }
   });
   ipcMain.handle("saveCsv", async (e, content: string) => {
     if (
@@ -387,9 +469,15 @@ app.whenReady().then(() => {
     "preferences",
     "manage",
     "exportCsv",
+    "exportXlsx",
+    "exportCompleteXlsx",
     "templateCsv",
     "previewCsv",
     "importCsv",
+    "importXlsx",
+    "exportCompleteCsvBundle",
+    "previewCompleteCsvBundle",
+    "previewXlsx",
   ] as const) {
     ipcMain.handle(key, (e, ...args) => {
       if (key === "manage" && e.senderFrame !== page.mainFrame) {
@@ -402,7 +490,8 @@ app.whenReady().then(() => {
       }
       if (e.senderFrame !== page.mainFrame) throw Error("Forbidden");
       const result = Reflect.apply(service[key], service, args);
-      if (key === "importCsv") notify(state(repo), e.sender);
+      if (result && typeof result.then === "function") return result;
+      if (key === "importCsv" || key === "importXlsx") notify(state(repo), e.sender);
       if (result.locale) {
         active = result.id;
         if (result.locale !== locale) menu(result.locale);

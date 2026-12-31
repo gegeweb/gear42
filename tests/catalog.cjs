@@ -44,7 +44,7 @@ test("catalog isolation, persistence and validation", (t) => {
   const db = new (require("node:sqlite").DatabaseSync)(
     join(root, a.id, "catalog.sqlite"),
   );
-  db.exec("PRAGMA user_version=11");
+  db.exec("PRAGMA user_version=12");
   db.close();
   assert.throws(() => service.open(a.id), /Unsupported/);
 });
@@ -58,23 +58,36 @@ test("association identity, cycles, revision scope and draft isolation", () => {
     relations,
   } = require("../dist/ui/relations");
   const t = (fr, en) => en;
-  const a = makeLink("one", "a", "b", 2);
-  assert.match(checkLink(makeLink("two", "b", "a", 2), [a], t), /Already/);
+  const a = makeLink("one", "a", "b", 0);
+  assert.match(checkLink(makeLink("two", "a", "b", 0), [a], t), /Already/);
   assert.equal(checkLink(makeLink("two", "b", "a", 0), [a], t), "");
-  for (const type of [3, 5, 7]) {
-    const rows = [makeLink("a", "a", "b", type), makeLink("b", "b", "c", type)];
-    assert.match(checkLink(makeLink("c", "c", "a", type), rows, t), /Cycle/);
-  }
   assert.match(
-    checkLink(makeLink("b", "a", "c", 5), [makeLink("a", "a", "b", 5)], t),
-    /parent/,
+    checkLink(makeLink("two", "a", "b", 2), [a], t),
+    /not available/,
   );
   const base = { links: [a], journal: [] };
   assert.equal(delta(base, [{ ...a, note: "internal" }]).affected.size, 0);
   assert.deepEqual([...delta(base, [{ ...a, inverse: true }]).affected], ["b"]);
   assert.equal(delta(base, [{ ...a, removed: "obsolete" }]).affected.size, 2);
-  const catalog = { id: "test", articles: [] };
-  saveLinks(catalog, "a", base, [{ ...a, removed: "obsolete" }]);
-  assert.equal(relations(catalog).journal.length, 1);
-  assert.equal(relations({ ...catalog, id: "another" }).links.length, 0);
+  const catalog = {
+    id: "test",
+    token: "token",
+    articles: [
+      { id: "a", revision: 1 },
+      { id: "b", revision: 3 },
+    ],
+    relationships: [a],
+    relationshipEvents: [],
+  };
+  assert.equal(
+    saveLinks(catalog, "a", base, [{ ...a, removed: "obsolete" }]).links.length,
+    1,
+  );
+  assert.deepEqual(
+    saveLinks(catalog, "a", base, [{ ...a, note: "internal" }])
+      .articleRevisions,
+    { a: 1, b: 3 },
+  );
+  assert.equal(relations(catalog).journal.length, 0);
+  assert.equal(relations({ ...catalog, id: "another" }).links.length, 1);
 });

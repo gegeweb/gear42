@@ -48,6 +48,7 @@ export function Logistics({
 }) {
   const f = d.freight,
     digital = f.kind === 4,
+    accessory = f.kind === 1,
     box = f.kind === 2,
     split = distributed(f),
     locale = t("fr", "en");
@@ -606,7 +607,7 @@ export function Logistics({
           </div>
         )}
       </details>
-      {digital ? (
+      {accessory ? (
         <details open>
           <summary>{t("Accessoire de", "Accessory of")}</summary>
           {editing ? (

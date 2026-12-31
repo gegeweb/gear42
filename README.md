@@ -11,7 +11,7 @@ Catalogue de références techniques pour les métiers du spectacle, y compris l
 
 ## État du projet
 
-**Version locale 0.4.0** — Base article, échange CSV simple, image principale, enrichissement assisté et fiche individuelle PDF A4. Les catalogues utilisent le schéma SQLite 10. Voir le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md) et les [étapes de développement](ROADMAP.md).
+**Jalons locaux** — Les versions 0.5.0 et 0.6.0 sont validées localement. Le paquet est maintenant en version 0.6.0, sur le schéma SQLite 11. Ces jalons incluent l’échange complet XLSX/CSV, la revue fournisseur supervisée et les associations persistantes d’accessoires et de conditionnements. La compatibilité d’interface a été vérifiée sur macOS arm64 ; les autres plateformes restent à valider avant diffusion. Voir le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md) et les [étapes de développement](ROADMAP.md).
 
 **Démonstration** — Utiliser des données fictives. L’identification est persistante. Les limites des autres onglets sont précisées ci-dessous.
 
@@ -48,6 +48,8 @@ Le profil reconnaît `code`, `name`, `family_id`, `brand_id`, `kind`, `model`, `
 
 L’import affiche une prévisualisation avant toute écriture. Les lignes sont rapprochées par code courant ou historique, puis par marque et SKU. Les doublons, conflits, valeurs verrouillées et rejets sont ignorés après confirmation des autres lignes valides. Les cellules vides conservent les valeurs. Chaque lot est transactionnel et vérifie les révisions ; si une ligne valide échoue, le lot entier est annulé. Les images, descriptions, relations, règles locales et propriétés répétées ou composées ne sont pas échangées.
 
+Pour un fournisseur, choisir **Fichier fournisseur CSV**, associer les colonnes source aux en-têtes Gear42 et enregistrer le profil. Le profil v1 reste dans le stockage local de l’application, par catalogue ; les en-têtes source acceptent plusieurs alias séparés par `|`. Dans l’aperçu, décocher un champ le laisse inchangé, ou corriger sa valeur avant l’application. Les propriétés techniques importées conservent la source, la ligne, le profil et la décision dans leur preuve ; elles restent à vérifier. **Exporter toutes les tables** produit l’échange complet `gear42.complete/1` en XLSX ou en dossier CSV coordonné.
+
 ## Recherche et filtres du catalogue
 
 Utiliser **⌘F** puis saisir un ou plusieurs débuts de mots. Chaque mot doit correspondre à la même fiche. La recherche ignore la casse et les accents latins. Elle couvre les désignations FR/EN, la marque, le modèle, la référence interne, les codes et alias, les SKU actuels et anciens et les références externes. Le code courant reste affiché. Les anciens SKU sont signalés avec leur période.
@@ -58,7 +60,7 @@ Utiliser **⌘F** puis saisir un ou plusieurs débuts de mots. Chaque mot doit c
 
 ## Vérifications sur macOS arm64
 
-- `npm test` compile TypeScript et exécute 104 tests métier sur SQLite sur disque, migrations, réponses techniques, médias, échanges CSV, recherches et saisies invalides.
+- `npm test` compile TypeScript et exécute 108 tests métier, notamment les migrations 1→11, les associations persistantes et leur publication PDF, les réponses techniques, les médias, les profils fournisseur supervisés et les échanges CSV/XLSX simples et complets.
 - `npm run build` compile le prototype et regroupe les ressources avec Vite.
 - `npm run test:ui:pdf` vérifie l’enrichissement depuis un extrait, un PDF et un CSV, la reprise des décisions et la création des PDF A4 FR/EN sur profil temporaire.
 - `npm run test:ui:technical` vérifie la saisie, les KPI, l’aperçu FR/EN, le redémarrage et la reprise d’une cellule sur profil temporaire.
@@ -69,7 +71,7 @@ Utiliser **⌘F** puis saisir un ou plusieurs débuts de mots. Chaque mot doit c
 
 Le test graphique couvre également le brouillon partagé entre onglets, les mesures en français et anglais, la confirmation d’abandon et les onglets vides. Le test vérifie aussi le logo à roue dentée sur l’accueil, dans la barre principale et dans À propos, ainsi que son adaptation au thème système simulé.
 
-**Compatibilité** — La première ouverture d’un catalogue de schéma 1 à 9 le migre vers le schéma 10. Fermer les autres instances au préalable. Une sauvegarde complète est conservée dans un dossier voisin caché `.migration-…/backup`. Les anciennes versions de Gear42 nécessitent cette copie. Voir les [contrôles et la reprise](docs/modele-0.3.md#4-exploitation-et-recette).
+**Compatibilité** — La première ouverture d’un catalogue de schéma 1 à 10 le migre vers le schéma 11. Fermer les autres instances au préalable. Une sauvegarde complète est conservée dans un dossier voisin caché `.migration-…/backup`. Les anciennes versions de Gear42 nécessitent cette copie. Voir les [contrôles et la reprise](docs/modele-0.3.md#4-exploitation-et-recette).
 
 ## Essayer la maquette Identification
 
@@ -176,11 +178,9 @@ Pour simuler une licence, ouvrir le second article de démonstration puis Modifi
 
 Dans cet onglet, la nature, le poids, les dimensions de transport et la justification de répartition sont conservés dans SQLite. Valeurs, devises, liens, autres cotes et données douanières restent en mémoire par article et catalogue. La devise par défaut est EUR. Aucune conversion ni production de carnet ATA. Voir le [périmètre détaillé](docs/fiche-logistique.md).
 
-## Essayer la maquette Associations
+## Associations persistantes
 
-Ouvrir la X8 puis Associations. Cliquer sur un titre pour consulter un aperçu de la fiche liée et sur « + » pour développer le lien. Choisir Modifier puis « + Association », rechercher CAB-01 et ajouter le câble au brouillon. Essayer de changer la capacité du FLY et consulter Logistique avant d’annuler. Pour tester une restauration, enregistrer le retrait motivé d’un lien puis ouvrir Historique en édition.
-
-Les exemples et le journal sont propres au catalogue et restent en mémoire jusqu’à la fermeture de Gear42. Les liens de démonstration ne constituent pas des recommandations techniques. Voir les [limites de la maquette](docs/gestion-associations.md).
+Les liens d’accessoires et de conditionnements sont enregistrés dans le catalogue SQLite avec leurs révisions et leur historique. Pour les essayer, créez d’abord un article de type Accessoire ou Conditionnement, puis ouvrez un article Matériel, choisissez Associations → Modifier → « + Association », recherchez l’article par code ou nom et enregistrez. Le lien apparaît aussi depuis sa fiche cible. La capacité et le conditionnement préféré se règlent sur le lien. Une relation n’est incluse dans une fiche PDF que si sa publication est activée et les deux articles validés et actifs. Les anciennes caisses `BOX-*` ne sont pas reprises comme articles.
 
 ## Comparer deux fiches et essayer Médias et documents
 

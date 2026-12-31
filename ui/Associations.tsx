@@ -24,8 +24,6 @@ export function Associations({
   change,
   editing,
   t,
-  principal,
-  pin,
 }: {
   id: string;
   items: Target[];
@@ -34,8 +32,6 @@ export function Associations({
   change: (rows: Relation[]) => void;
   editing: boolean;
   t: Translate;
-  principal: number;
-  pin: (i: number) => void;
 }) {
   const scroll = React.useRef(0);
   const [replacement, replace] = useState<Relation | null>(null);
@@ -169,8 +165,14 @@ export function Associations({
       a.id !== id &&
       (!a.archived || archives) &&
       test(a, term) &&
+      (kind !== 0 ||
+        (rev
+          ? item(id).kind === 1 && a.kind === 0
+          : item(id).kind === 0 && a.kind === 1)) &&
       (kind !== 4 ||
-        ((rev ? item(id) : a).kind === 2 && (rev ? a : item(id)).kind !== 4)) &&
+        (rev
+          ? item(id).kind === 2 && a.kind === 0
+          : item(id).kind === 0 && a.kind === 2)) &&
       (kind !== 3 || (rev ? a : item(id)).kind === 3),
   );
   const candidate = makeLink("", rev ? target : id, rev ? id : target, kind);
@@ -221,10 +223,6 @@ export function Associations({
     ) : null;
   const log = base.journal.filter((e) => touches(e.after, id));
   const controls = (r: Relation) => {
-    const box =
-      r.type === 4 && r.from === id && r.to.startsWith("BOX-")
-        ? Number(r.to.slice(4))
-        : -1;
     return (
       <div className="assoc-detail">
         <div className="assoc-fields">
@@ -258,13 +256,23 @@ export function Associations({
               </select>
             </label>
           )}
-          {box >= 0 && (
+          {r.type === 4 && r.from === id && (
             <button
               disabled={!editing}
-              aria-pressed={principal === box}
-              onClick={() => pin(box)}
+              aria-pressed={r.preferred}
+              onClick={() =>
+                change(
+                  links.map((link) =>
+                    link.id === r.id
+                      ? { ...link, preferred: !r.preferred }
+                      : link.type === 4 && link.from === id
+                        ? { ...link, preferred: false }
+                        : link,
+                  ),
+                )
+              }
             >
-              ★ {t("Principal", "Default")}
+              ★ {t("Conditionnement préféré", "Preferred packaging")}
             </button>
           )}
           {field(r, "condition", t("Conditions ou usage", "Conditions or use"))}
@@ -288,7 +296,7 @@ export function Associations({
         {editing && !adding && (
           <div className="assoc-tools">
             <button
-              disabled={box >= 0 && principal === box}
+              disabled={r.preferred}
               onClick={() =>
                 begin(
                   r.type + "-" + (r.from === id || symmetric(r.type) ? 0 : 1),
@@ -305,10 +313,10 @@ export function Associations({
               onChange={(ev) => explain(ev.target.value)}
             />
             <button
-              disabled={!reason.trim() || (box >= 0 && principal === box)}
+              disabled={!reason.trim() || r.preferred}
               onClick={() => {
                 if (base.links.some((l) => l.id === r.id))
-                  patch(r, { removed: reason.trim() });
+                  patch(r, { removed: reason.trim(), reason: reason.trim() });
                 else change(links.filter((l) => l.id !== r.id));
                 show("");
                 explain("");
@@ -317,11 +325,11 @@ export function Associations({
             >
               {t("Retirer l’association", "Remove link")}
             </button>
-            {box >= 0 && principal === box && (
+            {r.preferred && (
               <small>
                 {t(
-                  "Choisir un autre conditionnement principal avant retrait.",
-                  "Select another default package before removal.",
+                  "Choisir un autre conditionnement préféré avant retrait.",
+                  "Select another preferred package before removal.",
                 )}
               </small>
             )}
@@ -350,10 +358,7 @@ export function Associations({
           </small>
           <h2>{a.name}</h2>
           <small>
-            {t(
-              "Fiche liée · consultation de démonstration",
-              "Linked item · demo preview",
-            )}
+            {t("Fiche liée · consultation", "Associated item · view")}
           </small>
           {links
             .filter((r) => !r.removed && touches(r, a.id))
@@ -415,7 +420,7 @@ export function Associations({
       )}
       {journal && (
         <div className="assoc-detail">
-          <b>{t("Historique de la session", "Session history")}</b>
+          <b>{t("Historique des associations", "Relationship history")}</b>
           {!log.length && (
             <small>
               {t("Aucune modification enregistrée.", "No saved changes.")}
@@ -478,8 +483,8 @@ export function Associations({
               value={adding}
               onChange={(ev) => begin(ev.target.value, replacement)}
             >
-              {roles.flatMap((pair, i) =>
-                pair.map((text, j) => (
+              {[0, 4].flatMap((i) =>
+                roles[i].map((text, j) => (
                   <option key={text} value={i + "-" + j}>
                     {text}
                   </option>
@@ -564,7 +569,9 @@ export function Associations({
                 const updated = replacement
                   ? base.links.some((l) => l.id === replacement.id)
                     ? links.map((l) =>
-                        l.id === replacement.id ? { ...l, removed: reason } : l,
+                        l.id === replacement.id
+                          ? { ...l, removed: reason, reason }
+                          : l,
                       )
                     : remaining
                   : links;
@@ -694,11 +701,7 @@ export function Associations({
                       </button>
                       <small>{role(r)}</small>
                       <span>
-                        {r.type === 4 &&
-                        r.from === id &&
-                        r.to === "BOX-" + principal
-                          ? "★ "
-                          : ""}
+                        {r.type === 4 && r.preferred ? "★ " : ""}
                         {message(r)}
                         {a.archived ? t(" · Archivé", " · Archived") : ""}
                       </span>
