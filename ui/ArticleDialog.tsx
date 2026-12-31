@@ -31,9 +31,16 @@ import {
   touches,
   checkLink,
 } from "./relations";
-import { packages } from "./freight";
 import { Logistics } from "./Logistics";
-import { kinds, logisticsError } from "./freight";
+import { Compatibility } from "./Compatibility";
+import { volume, kinds, logisticsError } from "./freight";
+import { logisticsProfile } from "../desktop/logistics";
+import {
+  emptyPlannerProfile,
+  validatePlannerProfile,
+} from "../desktop/planner";
+import type { PlannerProfile } from "../desktop/planner";
+import { PlannerPanel } from "./PlannerPanel";
 import { Technical } from "./Technical";
 import { answerIssues, renderRow, type Answer } from "../desktop/answers";
 import { Presentation, Reading } from "./Presentation";
@@ -114,6 +121,9 @@ export function ArticleDialog({
   const [editing, setEditing] = useState(false),
     [tab, choose] = useState("overview"),
     [draft, setDraft] = useState(() => fields(item)),
+    [planner, setPlanner] = useState<PlannerProfile>(
+      () => item.plannerProfile ?? emptyPlannerProfile(),
+    ),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(false);
   const t = (fr: string, en: string) => (catalog.locale === "fr" ? fr : en);
@@ -320,18 +330,48 @@ export function ArticleDialog({
         (l) => l.type === 0 && l.from === item.id && l.to === a.id,
       ),
   );
-  const packing = packages.flatMap((p, index) => {
-    const link = activeLinks.find(
-      (l) => l.from === item.id && l.type === 4 && l.to === "BOX-" + index,
-    );
-    return link && Number.isSafeInteger(link.qty) && link.qty > 0
-      ? [{ ...p, index, capacity: link.qty }]
-      : [];
-  });
+  const packing = activeLinks
+    .filter((link) => link.from === item.id && link.type === 4)
+    .flatMap((link, index) => {
+      const packaged = catalog.articles.find((a) => a.id === link.to);
+      if (!packaged || identity(catalog, packaged).freight.kind !== 2)
+        return [];
+      const profile = identity(catalog, packaged),
+        volumeM3 = volume(
+          (packaged.physical?.dimensions ?? [null, null, null]).map(
+            (n) => n?.toString() ?? "",
+          ),
+        );
+      return [
+        {
+          index,
+          relation: link.id,
+          preferred: link.preferred,
+          capacity: link.qty,
+          label:
+            packaged.code +
+            " · " +
+            displayTitle(profile, packaged.name, catalog.locale === "en"),
+          tare: packaged.net_kg,
+          litres: volumeM3 === null ? null : volumeM3 * 1000,
+        },
+      ];
+    });
   function updateLogistics(next: typeof demo) {
-    const key = next.freight.accessoryOf;
+    const key = next.freight.accessoryOf,
+      currentPreferred =
+        activeLinks.find(
+          (link) => link.from === item.id && link.type === 4 && link.preferred,
+        )?.id ?? "";
+    let nextLinks = links;
+    if (next.freight.principal && next.freight.principal !== currentPreferred)
+      nextLinks = links.map((link) =>
+        link.from === item.id && link.type === 4
+          ? { ...link, preferred: link.id === next.freight.principal }
+          : link,
+      );
     if (key !== (shared?.from ?? "")) {
-      const previous = links.map((l) =>
+      const previous = nextLinks.map((l) =>
         l === shared
           ? {
               ...l,
@@ -345,14 +385,13 @@ export function ArticleDialog({
       const existing = previous.find(
         (l) => l.type === 0 && l.from === key && l.to === item.id,
       );
-      setLinks(
-        !key
-          ? previous
-          : existing
-            ? previous.map((l) => (l === existing ? { ...l, removed: "" } : l))
-            : [...previous, makeLink(crypto.randomUUID(), key, item.id, 0)],
-      );
+      nextLinks = !key
+        ? previous
+        : existing
+          ? previous.map((l) => (l === existing ? { ...l, removed: "" } : l))
+          : [...previous, makeLink(crypto.randomUUID(), key, item.id, 0)];
     }
+    if (nextLinks !== links) setLinks(nextLinks);
     update({ ...next, freight: { ...next.freight, accessoryOf: "" } });
   }
   const freightPresent = !!(
@@ -363,10 +402,19 @@ export function ArticleDialog({
     current.freight.tariff ||
     current.freight.transport.some(Boolean) ||
     item.net_kg !== null ||
+    activeLinks.some((link) => link.type === 4 && link.from === item.id) ||
     speakerDemo(item)
   );
   const contentChanged =
     JSON.stringify(draft) !== JSON.stringify(fields(baselineItem));
+  const logisticsChanged = !equal(
+    logisticsProfile(demo.freight),
+    logisticsProfile(identity(catalog, baselineItem).freight),
+  );
+  const plannerChanged = !equal(
+    planner,
+    baselineItem.plannerProfile ?? emptyPlannerProfile(),
+  );
   const dirty =
     editing &&
     (decided ||
@@ -377,6 +425,7 @@ export function ArticleDialog({
       techChanged ||
       copyChanged ||
       contentChanged ||
+      plannerChanged ||
       JSON.stringify(original) !== JSON.stringify(demo));
   const review =
     editing &&
@@ -508,6 +557,8 @@ export function ArticleDialog({
     technical: t("Technique", "Technical"),
     logistics: t("Logistique", "Logistics"),
     links: "Associations",
+    compatibility: t("Compatibilité", "Compatibility"),
+    planning: t("Besoins / Composition", "Requirements / Composition"),
     documents: editing
       ? t("Médias et documents", "Media and documents")
       : "Documentation",
@@ -519,6 +570,8 @@ export function ArticleDialog({
         "technical",
         "logistics",
         "links",
+        "compatibility",
+        "planning",
         "documents",
       ]
     : [
@@ -526,6 +579,11 @@ export function ArticleDialog({
         ...(hasTech && !digital ? ["technical"] : []),
         ...(freightPresent ? ["logistics"] : []),
         ...(activeLinks.length ? ["links"] : []),
+        "compatibility",
+        ...(item.identification?.kind === 3 ||
+        item.plannerProfile?.requirements.length
+          ? ["planning"]
+          : []),
         ...(savedMedia.rows.length ? ["documents"] : []),
       ];
   const active = tabs.includes(tab) ? tab : "overview";
@@ -566,6 +624,10 @@ export function ArticleDialog({
       code: demo.code,
       revision: baseRevision!,
       identification: { ...values, kind: freight.kind },
+      logisticsProfile: logisticsChanged
+        ? logisticsProfile(freight)
+        : baselineItem.logisticsProfile,
+      plannerProfile: planner,
       presentation: serialize(copy, baselineItem.presentation),
     };
   }
@@ -678,6 +740,7 @@ export function ArticleDialog({
     setAnswers(item.answers ?? []);
 
     setDraft(fields(item));
+    setPlanner(item.plannerProfile ?? emptyPlannerProfile());
     update(original);
     setCopy(initial);
     choose(active === "overview" ? "identity" : active);
@@ -743,6 +806,7 @@ export function ArticleDialog({
     setTech(base);
 
     setDraft(fields(item));
+    setPlanner(item.plannerProfile ?? emptyPlannerProfile());
     update(original);
     setCopy(initial);
     setEditing(false);
@@ -862,6 +926,8 @@ export function ArticleDialog({
         !equal(physical, item.physical) ||
         JSON.stringify(identification) !==
           JSON.stringify(item.identification) ||
+        logisticsChanged ||
+        plannerChanged ||
         !!relationshipDraft
           ? {
               ...draft,
@@ -879,6 +945,12 @@ export function ArticleDialog({
               skuException,
               generated,
               identification,
+              logisticsProfile: logisticsChanged
+                ? logisticsProfile(freight)
+                : undefined,
+              plannerProfile: plannerChanged
+                ? validatePlannerProfile(planner)
+                : undefined,
               description: item.description,
               presentationEdit: copyChanged
                 ? {
@@ -1318,6 +1390,7 @@ export function ArticleDialog({
         )}
         {active === "logistics" && (
           <Logistics
+            articleId={item.id}
             weightLabel={weight}
             packing={packing}
             d={{
@@ -1333,7 +1406,25 @@ export function ArticleDialog({
             identify={() => choose(editing ? "identity" : "overview")}
             sim={sim}
             setSim={setSim}
-            articles={linked}
+            articles={catalog.articles
+              .filter((article) => article.id !== item.id)
+              .map((article) => ({
+                id: article.id,
+                name: displayTitle(
+                  identity(catalog, article),
+                  designation(article),
+                  catalog.locale === "en",
+                ),
+                netKg: article.net_kg,
+                volumeM3: volume(
+                  (article.physical?.dimensions ?? [null, null, null]).map(
+                    (value) => value?.toString() ?? "",
+                  ),
+                ),
+                configurations: article.logisticsProfile?.configurations ?? [],
+                plannerProfile: article.plannerProfile,
+              }))}
+            relationships={catalog.relationships}
           />
         )}
         {active === "links" && (
@@ -1362,6 +1453,26 @@ export function ArticleDialog({
             history={savedMedia.history}
             editing={editing}
             change={setMedia}
+            t={t}
+          />
+        )}
+        {active === "compatibility" && (
+          <Compatibility
+            c={catalog}
+            article={{ ...item, answers, plannerProfile: planner }}
+            profile={planner}
+            onChange={setPlanner}
+            editing={editing}
+            t={t}
+          />
+        )}
+        {active === "planning" && (
+          <PlannerPanel
+            c={catalog}
+            article={item}
+            profile={planner}
+            onChange={setPlanner}
+            editing={editing}
             t={t}
           />
         )}

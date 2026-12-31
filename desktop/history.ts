@@ -22,6 +22,11 @@ export const labels = {
   impedance: ["Impédance", "Impedance"],
   net_kg: ["Poids net", "Net weight"],
   physical: ["Dimensions et répartition", "Dimensions and distribution"],
+  logisticsProfile: ["Profil logistique", "Logistics profile"],
+  plannerProfile: [
+    "Compatibilités et composition",
+    "Compatibility and composition",
+  ],
   short: ["Description courte", "Short description"],
   detail: ["Description détaillée", "Detailed description"],
   uses: ["Applications et usages", "Applications and uses"],
@@ -84,6 +89,10 @@ export function value(a: Item, key: Field): unknown {
     case "impedance":
     case "net_kg":
       return a[key];
+    case "logisticsProfile":
+      return a.logisticsProfile ?? null;
+    case "plannerProfile":
+      return a.plannerProfile ?? null;
     case "short":
     case "detail":
     case "note":
@@ -128,6 +137,12 @@ export function combine(current: Saved, source: Saved, keys: Field[]) {
         break;
       case "physical":
         out.physical = source.physical;
+        break;
+      case "logisticsProfile":
+        out.logisticsProfile = source.logisticsProfile;
+        break;
+      case "plannerProfile":
+        out.plannerProfile = source.plannerProfile;
         break;
       case "impedance":
         out.impedanceInput = source.impedanceInput;

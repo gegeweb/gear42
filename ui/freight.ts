@@ -1,3 +1,5 @@
+import type { FreightForm } from "../desktop/logistics";
+
 export const kinds = [
   ["Matériel", "Equipment"],
   ["Accessoire", "Accessory"],
@@ -17,8 +19,9 @@ export const countries = [
   ["CN", "CHN", "Chine", "China", "Other"],
   ["JP", "JPN", "Japon", "Japan", "Other"],
 ];
-export function freightDemo(speaker: boolean) {
+export function freightDemo(speaker: boolean): FreightForm {
   return {
+    version: 1,
     kind: 0,
     transport: speaker ? ["250", "424", "264"] : ["", "", ""],
     same: true,
@@ -28,7 +31,8 @@ export function freightDemo(speaker: boolean) {
     compartments: [] as string[],
     distributed: false,
     distributedReason: "",
-    principal: 0,
+    accessoryOf: "",
+    principal: "",
     origin: "",
     variable: false,
     system: "SH",
@@ -38,7 +42,7 @@ export function freightDemo(speaker: boolean) {
     verified: false,
     amount: "",
     currency: "EUR",
-    accessoryOf: "",
+    configurations: [],
   };
 }
 export type Freight = ReturnType<typeof freightDemo>;
@@ -94,28 +98,28 @@ export function logisticsError(f: Freight, weight: string, validate: boolean) {
   }
   return "";
 }
-export const packages = [
-  { label: "FLY/X8X2+LYRES", capacity: 2, litres: 230.4, tare: null },
-  { label: "Solo · Démo", capacity: 1, litres: 135, tare: 13 },
-  { label: "Quad · Démo", capacity: 4, litres: 440, tare: 70 },
-];
+export type ShipmentPackage = {
+  capacity: number;
+  litres: number | null;
+  tare: number | null;
+};
 export function shipment(
-  index: number,
+  packing: ShipmentPackage,
   qty: number,
   kg: number | null,
-  capacity = packages[index].capacity,
 ) {
-  const p = packages[index],
-    count = Math.ceil(qty / capacity),
-    partial = qty % capacity;
+  const count = Math.ceil(qty / packing.capacity),
+    partial = qty % packing.capacity;
   const net = kg !== null && Number.isFinite(kg) ? kg * qty : null;
   const gross =
-    p.tare === null
-      ? partial || capacity !== 2 || kg !== 12
-        ? null
-        : count * 56.5
-      : net === null
-        ? null
-        : net + p.tare * count;
-  return { count, partial, net, gross, cube: (p.litres * count) / 1000 };
+    partial || packing.tare === null || net === null
+      ? null
+      : net + packing.tare * count;
+  return {
+    count,
+    partial,
+    net,
+    gross,
+    cube: packing.litres === null ? null : (packing.litres * count) / 1000,
+  };
 }

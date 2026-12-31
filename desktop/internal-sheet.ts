@@ -141,6 +141,93 @@ export function internalSheet(
         ];
       })
     : [];
+  const plannerLines: string[] = [];
+  const planner = a.plannerProfile;
+  if (planner) {
+    for (const line of planner.composition) {
+      const target = c.articles.find((item) => item.id === line.article);
+      const allowed =
+        !pub ||
+        (line.publish &&
+          d.review === 2 &&
+          !d.archived &&
+          target?.identification?.review === 2 &&
+          !target.identification.archived);
+      if (allowed && target)
+        plannerLines.push(
+          `${line.quantity} × ${target.code} · ${(en && target.identification?.translation) || target.name} · ${line.role}${line.compartment ? ` · ${line.compartment}` : ""}`,
+        );
+    }
+    for (const requirement of planner.requirements) {
+      const candidates = requirement.candidates.map((candidate) => ({
+        candidate,
+        target: c.articles.find((item) => item.id === candidate.article),
+      }));
+      const allowed =
+        !pub ||
+        (requirement.publish &&
+          d.review === 2 &&
+          !d.archived &&
+          candidates.length > 0 &&
+          candidates.every(
+            ({ target }) =>
+              target?.identification?.review === 2 &&
+              !target.identification.archived,
+          ));
+      if (allowed)
+        plannerLines.push(
+          `${t("Besoin", "Requirement")} · ${requirement.name}${requirement.condition ? ` · ${requirement.condition}` : ""} · ${requirement.quantity} ${requirement.per} · ${candidates.map(({ candidate, target }) => `${target?.code ?? candidate.article} (${candidate.capacity ?? "?"}/${candidate.mode})`).join(", ")}`,
+        );
+    }
+    for (const assessment of planner.compatibilityAssessments) {
+      const target = c.articles.find((item) => item.id === assessment.peer);
+      const currentRules = Object.entries(assessment.ruleRevisions).every(
+        ([id, revision]) =>
+          planner.compatibilityRules.find((rule) => rule.id === id)
+            ?.revision === revision,
+      );
+      const current =
+        assessment.reviewed &&
+        currentRules &&
+        assessment.leftRevision === a.revision &&
+        assessment.rightRevision === target?.revision;
+      const allowed =
+        !pub ||
+        (assessment.publish &&
+          current &&
+          d.review === 2 &&
+          !d.archived &&
+          target?.identification?.review === 2 &&
+          !target.identification.archived &&
+          ["Compatible", "Sous conditions"].includes(assessment.outcome));
+      if (allowed && target)
+        plannerLines.push(
+          `${t("Compatibilité", "Compatibility")} · ${assessment.scope} · ${target.code} · ${assessment.outcome}${current ? "" : ` · ${t("à réexaminer", "needs review")}`}`,
+        );
+    }
+  }
+  for (const config of a.logisticsProfile?.configurations ?? []) {
+    const contentsValid = config.contents.every((line) => {
+      const target = c.articles.find((item) => item.id === line.article);
+      return (
+        target?.identification?.review === 2 && !target.identification.archived
+      );
+    });
+    const allowed =
+      !pub ||
+      (config.publish &&
+        config.status === "confirmed" &&
+        d.review === 2 &&
+        !d.archived &&
+        contentsValid);
+    if (!allowed) continue;
+    const weighing = [...config.weighings]
+      .reverse()
+      .find((item) => item.configRevision === config.revision);
+    plannerLines.push(
+      `${t("Configuration", "Configuration")} · ${config.name} · ${config.contents.map((line) => `${line.quantity} × ${c.articles.find((item) => item.id === line.article)?.code ?? line.article} (${line.role}${line.compartment ? ", " + line.compartment : ""})`).join(", ")} · ${weighing ? t("Pesée", "Weighed") + " " + weighing.grossKg + " kg" : t("Brut non pesé", "Not weighed")}`,
+    );
+  }
   if (pub) {
     if (d.archived || d.review !== 2)
       block(
@@ -326,6 +413,7 @@ export function internalSheet(
     detail,
     uses,
     associations,
+    plannerLines,
     specs: visible,
     warnings: pub ? [] : [...new Set([...warnings, ...missing])],
   };
@@ -363,6 +451,7 @@ export function sheetHTML(s: InternalSheet) {
  ${s.short ? `<p><b>${e(s.short)}</b></p>` : ""}${s.detail}
  ${s.uses.length ? `<h2>${t("Applications et usages", "Applications and uses")}</h2>${s.uses.map(e).join(" · ")}` : ""}
  ${s.associations.length ? `<h2>${t("Associations", "Relationships")}</h2><table><tbody>${s.associations.map((r) => `<tr><th>${e(r.label)}</th><td>${e(r.name)} · ${e(r.code)}${r.capacity === null ? "" : ` · ${t("Capacité", "Capacity")} ${r.capacity}`}</td></tr>`).join("")}</tbody></table>` : ""}
+ ${s.plannerLines.length ? `<h2>${t("Compatibilité, composition et transport", "Compatibility, composition and transport")}</h2><ul>${s.plannerLines.map((line) => `<li>${e(line)}</li>`).join("")}</ul>` : ""}
  ${!s.summary && s.specs.length ? `<h2>${t("Caractéristiques techniques", "Technical specifications")}</h2><table><thead><tr><th>${t("Propriété", "Property")}</th><th>${t("Valeur", "Value")}</th></tr></thead><tbody>${s.specs.map((r) => `<tr><th>${r.group ? e(r.group) + " · " : ""}${e(r.name)}</th><td>${e(r.text)}</td></tr>`).join("")}</tbody></table>` : ""}
  ${s.warnings.length ? `<aside>${t("À contrôler", "Check")} · ${s.warnings.map(e).join(", ")}</aside>` : ""}
  <footer>${s.publication ? [s.brand, s.model].filter(Boolean).map(e).join(" · ") : t("Document de travail · Ne pas diffuser", "Working document · Do not distribute")}<b>${e(s.code)} · R${s.revision}</b></footer></body></html>`;

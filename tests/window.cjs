@@ -94,7 +94,14 @@ async function test() {
     };
     await preview("consultation");
     const tab = (name) => w.getByRole("tab", { name, exact: true }).click();
-    assert.equal(await w.getByRole("tab").count(), 4);
+    assert.equal(await w.getByRole("tab").count(), 5);
+    await tab("Compatibilité");
+    const comparison = w.getByLabel("Comparer avec");
+    assert.ok((await comparison.locator("option").count()) > 1);
+    await comparison.selectOption({ index: 1 });
+    await w
+      .getByRole("status", { name: "Résultat de compatibilité" })
+      .waitFor();
     await tab("Documentation");
     await w.getByText("9 ressources").waitFor();
     await preview("media");
@@ -166,7 +173,7 @@ async function test() {
     await tab("Technique");
     await w.getByText("8 Ω").waitFor();
     await click("Modifier");
-    assert.equal(await w.getByRole("tab").count(), 6);
+    assert.equal(await w.getByRole("tab").count(), 8);
     assert.equal(await field("Impédance (Ω)").inputValue(), "8");
     await field("Unité d’impédance").selectOption({ label: "kΩ" });
     assert.equal(await field("Impédance (kΩ)").inputValue(), "0,008");
@@ -296,7 +303,11 @@ async function test() {
       assert.equal(
         await w
           .getByRole("tablist")
-          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+          .evaluate(
+            (el) =>
+              el.scrollWidth <= el.clientWidth ||
+              getComputedStyle(el).overflowX === "auto",
+          ),
         true,
       );
       assert.equal(
@@ -313,7 +324,7 @@ async function test() {
     async function checkAllTabs() {
       const tabs = w.getByRole("tab");
       const labels = await tabs.allTextContents();
-      assert.equal(labels.length, 6);
+      assert.equal(labels.length, 8);
       for (const width of [760, 900]) {
         await app.evaluate(
           ({ BrowserWindow }, width) =>
@@ -357,6 +368,9 @@ async function test() {
       true,
     );
     await field("Poids net (kg)").fill("12,5");
+    await expand("Origine et douane");
+    await field("Pays d’origine").selectOption("FR");
+    await field("Code douanier").fill("001234");
     await preview("draft");
     await tab("Identification");
     await field("Désignation").fill("Test 42");
@@ -476,7 +490,7 @@ async function test() {
     await click("Close");
     await click("Backline");
     await click("View");
-    assert.equal(await w.getByRole("tab").count(), 1);
+    assert.equal(await w.getByRole("tab").count(), 2);
     await click("Edit");
     await field("Item type").selectOption("4");
     await expand("Status and archiving");
@@ -588,6 +602,20 @@ async function test() {
     await click("★ Preferred packaging");
     await click("Save");
     await w.getByText(accessoryCode, { exact: true }).waitFor();
+    await tab("Logistics");
+    await w
+      .locator(".freight summary")
+      .filter({ hasText: "Packaging and loads" })
+      .click();
+    await w
+      .getByText(`${packageCode} · Flight case test`, { exact: true })
+      .waitFor();
+    const preferredPackage = w.getByRole("button", {
+      name: `Default · ${packageCode} · Flight case test`,
+    });
+    assert.equal(await preferredPackage.getAttribute("aria-pressed"), "true");
+    await w.getByText(/Capacity 2/).waitFor();
+    await tab("Associations");
     await w.locator(".assoc-title").filter({ hasText: "Packaging" }).click();
     await w.getByText(packageCode, { exact: true }).waitFor();
     await w.getByLabel("Find a link").fill(packageCode);
@@ -713,6 +741,13 @@ async function test() {
     await w.getByText("13.75 kg", { exact: true }).waitFor();
     await click("Edit");
     assert.equal(await field("Item code").inputValue(), "ENC-42");
+    await tab("Logistics");
+    await expand("Origin and customs");
+    assert.equal(await field("Country of origin").inputValue(), "FR");
+    assert.equal(await field("Customs code").inputValue(), "001234");
+    await click("Cancel");
+    await click("Edit");
+    await tab("Identification");
     await expand(/^History/);
     await w.locator("details code").filter({ hasText: "DEMO-001" }).waitFor();
     await tab("Presentation");

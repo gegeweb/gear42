@@ -9,10 +9,26 @@ import {
   type Freight,
 } from "./freight";
 import type { Identity, Translate } from "./identity";
+import {
+  calculateLoad,
+  type LoadConfiguration,
+  type LoadLine,
+} from "../desktop/logistics";
+import type {
+  FreightComparison,
+  FreightConfiguration,
+  FreightDemand,
+} from "../desktop/freight-calculator";
+import {
+  expandComposition,
+  withProvidedAccessories,
+  type PlannerProfile,
+} from "../desktop/planner";
 import "./logistics.css";
 
 export function Logistics({
   packing: packages,
+  articleId,
   d,
   update,
   editing,
@@ -25,13 +41,17 @@ export function Logistics({
   sim,
   setSim,
   articles,
+  relationships,
 }: {
+  articleId: string;
   packing: {
     index: number;
+    relation: string;
+    preferred: boolean;
     capacity: number;
     label: string;
     tare: number | null;
-    litres: number;
+    litres: number | null;
   }[];
   d: Identity;
   update: (d: Identity) => void;
@@ -44,7 +64,21 @@ export function Logistics({
   identify: () => void;
   sim: { qty: string; choice: number; advanced: boolean };
   setSim: (s: typeof sim) => void;
-  articles: { id: string; name: string }[];
+  articles: {
+    id: string;
+    name: string;
+    netKg: number | null;
+    volumeM3: number | null;
+    configurations: LoadConfiguration[];
+    plannerProfile?: PlannerProfile;
+  }[];
+  relationships: {
+    from: string;
+    to: string;
+    type: number;
+    qty: number;
+    removed: string;
+  }[];
 }) {
   const f = d.freight,
     digital = f.kind === 4,
@@ -71,13 +105,15 @@ export function Logistics({
         });
   const qty = Number(sim.qty),
     valid = Number.isInteger(qty) && qty > 0 && qty <= 9999;
+  const preferredRelation =
+    packages.find((p) => p.preferred)?.relation ?? f.principal;
   const choice = Math.max(
     0,
-    packages.findIndex(
-      (p) => p.index === (sim.choice < 0 ? f.principal : sim.choice),
+    packages.findIndex((p, index) =>
+      sim.choice < 0 ? p.relation === preferredRelation : index === sim.choice,
     ),
   );
-  const loads = packages.map((p) => shipment(p.index, qty, kg, p.capacity)),
+  const loads = packages.map((p) => shipment(p, qty, kg)),
     result = loads[choice];
   const country = countries.find((c) => c[0] === f.origin);
   const caption = (c: string[]) =>
@@ -163,7 +199,296 @@ export function Logistics({
     net = weightLabel,
     val = t("Valeur unitaire", "Unit value");
   const [plan, showPlan] = React.useState(false);
-  const calc = packages.length > 0 && speaker && !box && !digital && !split;
+  const [configId, setConfigId] = React.useState("");
+  const [lineArticle, setLineArticle] = React.useState("");
+  const [lineQty, setLineQty] = React.useState("1");
+  const [lineRole, setLineRole] = React.useState<LoadLine["role"]>("content");
+  const [lineBasis, setLineBasis] = React.useState("");
+  const [lineCompartment, setLineCompartment] = React.useState("");
+  const [weighValue, setWeighValue] = React.useState("");
+  const [weighSource, setWeighSource] = React.useState("");
+  const [extraArticle, setExtraArticle] = React.useState("");
+  const [extraQuantity, setExtraQuantity] = React.useState("1");
+  const [extraDemand, setExtraDemand] = React.useState<
+    { article: string; quantity: number }[]
+  >([]);
+  const [comparison, setComparison] = React.useState<FreightComparison | null>(
+    null,
+  );
+  const [comparisonError, setComparisonError] = React.useState("");
+  const [comparisonBusy, setComparisonBusy] = React.useState(false);
+  const configs = f.configurations ?? [];
+  const selectedConfig =
+    configs.find((config) => config.id === configId) ?? configs[0];
+  const updateConfig = (
+    id: string,
+    change: Partial<LoadConfiguration>,
+    revision = true,
+  ) =>
+    patch({
+      configurations: configs.map((config) =>
+        config.id === id
+          ? {
+              ...config,
+              ...change,
+              revision: config.revision + (revision ? 1 : 0),
+            }
+          : config,
+      ),
+    });
+  const addConfiguration = () => {
+    const config: LoadConfiguration = {
+      id: crypto.randomUUID(),
+      revision: 1,
+      name: t("Nouvelle configuration", "New configuration"),
+      contents: [],
+      tareKg: kg,
+      payloadLimitKg: null,
+      grossLimitKg: null,
+      partialAllowed: false,
+      status: "draft",
+      weighings: [],
+      publish: false,
+    };
+    patch({ configurations: [...configs, config] });
+    setConfigId(config.id);
+  };
+  const addLoadLine = () => {
+    if (
+      !selectedConfig ||
+      !lineArticle ||
+      !Number.isSafeInteger(Number(lineQty)) ||
+      Number(lineQty) < 1
+    )
+      return;
+    updateConfig(selectedConfig.id, {
+      contents: [
+        ...selectedConfig.contents,
+        {
+          article: lineArticle,
+          quantity: Number(lineQty),
+          role: lineRole,
+          compartment: lineCompartment.trim(),
+          ...(lineRole === "per-unit" && lineBasis
+            ? { basisArticle: lineBasis }
+            : {}),
+        },
+      ],
+    });
+  };
+  const addWeighing = () => {
+    const measured = decimal(weighValue);
+    if (
+      !selectedConfig ||
+      measured === null ||
+      !Number.isFinite(measured) ||
+      !weighSource.trim()
+    )
+      return;
+    updateConfig(
+      selectedConfig.id,
+      {
+        weighings: [
+          ...selectedConfig.weighings,
+          {
+            id: crypto.randomUUID(),
+            configRevision: selectedConfig.revision,
+            grossKg: measured,
+            date: new Date().toISOString(),
+            source: weighSource.trim(),
+            proof: weighSource.trim(),
+          },
+        ],
+      },
+      false,
+    );
+    setWeighValue("");
+  };
+  const calculationInput = React.useMemo(() => {
+    try {
+      const requested = new Map<string, number>([[articleId, qty]]);
+      for (const row of extraDemand)
+        requested.set(
+          row.article,
+          (requested.get(row.article) ?? 0) + row.quantity,
+        );
+      const graph = new Map(
+        articles.map((item) => [
+          item.id,
+          item.plannerProfile?.composition ?? [],
+        ]),
+      );
+      const expanded: Record<string, number> = {};
+      const owners: { article: string; quantity: number }[] = [];
+      for (const [id, quantity] of requested) {
+        owners.push({ article: id, quantity });
+        const result = expandComposition(id, quantity, graph);
+        if (result.cycles.length) throw Error("Composition cycle");
+        for (const [part, count] of Object.entries(result.demand))
+          expanded[part] = (expanded[part] ?? 0) + count;
+      }
+      const available = withProvidedAccessories(
+        expanded,
+        [
+          ...owners,
+          ...Object.entries(expanded).map(([article, quantity]) => ({
+            article,
+            quantity,
+          })),
+        ],
+        relationships,
+      );
+      const demand: FreightDemand[] = Object.entries(available).map(
+        ([id, quantity]) => ({
+          article: id,
+          quantity,
+          netKg: articles.find((item) => item.id === id)?.netKg ?? null,
+        }),
+      );
+      const configurations: FreightConfiguration[] = articles.flatMap((owner) =>
+        owner.configurations.flatMap((config) => {
+          if (config.status !== "confirmed") return [];
+          const contentLines = config.contents.filter(
+            (line) => line.role === "content",
+          );
+          if (!contentLines.length) return [];
+          const variants: number[][] = [];
+          const chosen: number[] = [];
+          const enumerate = (index: number) => {
+            if (index === contentLines.length) {
+              variants.push([...chosen]);
+              return;
+            }
+            const line = contentLines[index];
+            const minimum = config.partialAllowed ? 1 : line.quantity;
+            for (let count = minimum; count <= line.quantity; count++) {
+              chosen.push(count);
+              enumerate(index + 1);
+              chosen.pop();
+              if (variants.length > 200)
+                throw Error("Too many partial load variants");
+            }
+          };
+          enumerate(0);
+          return variants.flatMap((quantities, variantIndex) => {
+            const contents: Record<string, number> = {};
+            let contentIndex = 0;
+            const lines = config.contents.map((line) => {
+              if (line.role !== "content") return line;
+              const quantity = quantities[contentIndex++];
+              contents[line.article] = (contents[line.article] ?? 0) + quantity;
+              return { ...line, quantity };
+            });
+            const load = calculateLoad(
+              { ...config, contents: lines },
+              new Map(articles.map((item) => [item.id, { netKg: item.netKg }])),
+            );
+            if (load.contradictory || load.limitExceeded) return [];
+            const fullVariant = quantities.every(
+              (quantity, index) => quantity === contentLines[index].quantity,
+            );
+            return [
+              {
+                id:
+                  owner.id +
+                  "/" +
+                  config.id +
+                  (fullVariant ? "" : "/partial-" + variantIndex),
+                name:
+                  owner.name +
+                  " · " +
+                  config.name +
+                  (fullVariant ? "" : " · " + t("partiel", "partial")),
+                contents,
+                tareKg: config.tareKg,
+                accessoriesKg:
+                  load.missing.length === 0 ? load.accessoriesKg : null,
+                measuredGrossKg: fullVariant ? load.measuredGrossKg : null,
+                volumeM3: owner.volumeM3,
+                payloadLimitKg: config.payloadLimitKg,
+                grossLimitKg: config.grossLimitKg,
+              },
+            ];
+          });
+        }),
+      );
+      return { demand, configurations, error: "" };
+    } catch (error) {
+      return {
+        demand: [] as FreightDemand[],
+        configurations: [] as FreightConfiguration[],
+        error: error instanceof Error ? error.message : "Invalid load",
+      };
+    }
+  }, [articleId, articles, extraDemand, qty, relationships]);
+  const calculationKey = JSON.stringify(calculationInput);
+  React.useEffect(() => {
+    if (!sim.advanced) {
+      setComparison(null);
+      setComparisonBusy(false);
+      setComparisonError("");
+      return;
+    }
+    if (calculationInput.error) {
+      setComparisonError(calculationInput.error);
+      setComparisonBusy(false);
+      return;
+    }
+    if (!calculationInput.configurations.length) {
+      setComparison(null);
+      setComparisonError(
+        t(
+          "Aucune configuration de chargement enregistrée",
+          "No saved load configuration",
+        ),
+      );
+      setComparisonBusy(false);
+      return;
+    }
+    // Vite rewrites this worker URL at build time; TypeScript's CommonJS config
+    // does not model the browser-side import.meta used by Vite.
+    // @ts-expect-error Vite worker URL transform
+    const worker = new Worker(new URL("./freight-worker.ts", import.meta.url), {
+      type: "module",
+    });
+    setComparison(null);
+    setComparisonError("");
+    setComparisonBusy(true);
+    worker.onmessage = (
+      event: MessageEvent<{
+        ok: boolean;
+        result?: FreightComparison;
+        error?: string;
+      }>,
+    ) => {
+      setComparisonBusy(false);
+      if (event.data.ok && event.data.result) setComparison(event.data.result);
+      else setComparisonError(event.data.error ?? "Invalid load");
+    };
+    worker.postMessage({
+      demand: calculationInput.demand,
+      configurations: calculationInput.configurations,
+    });
+    return () => worker.terminate();
+  }, [sim.advanced, calculationKey]);
+  const [demandArticle, setDemandArticle] = React.useState("");
+  const [demandQuantity, setDemandQuantity] = React.useState("1");
+  const addDemand = () => {
+    const count = Number(demandQuantity);
+    if (
+      !demandArticle ||
+      !Number.isSafeInteger(count) ||
+      count < 1 ||
+      count > 9999
+    )
+      return;
+    setExtraDemand((rows) => [
+      ...rows,
+      { article: demandArticle, quantity: count },
+    ]);
+    setDemandArticle("");
+  };
+  const calc = packages.length > 0 && !accessory && !box && !digital && !split;
   return (
     <div className="freight">
       <div className="freight-line">
@@ -330,6 +655,371 @@ export function Logistics({
               )}
             </details>
           )}
+          {box && (
+            <details open>
+              <summary>
+                {t("Configurations et pesées", "Configurations and weighings")}
+              </summary>
+              {configs.map((config) => (
+                <button
+                  key={config.id}
+                  type="button"
+                  aria-pressed={selectedConfig?.id === config.id}
+                  onClick={() => setConfigId(config.id)}
+                >
+                  {config.name} · v{config.revision} ·{" "}
+                  {config.status === "confirmed"
+                    ? t("confirmée", "confirmed")
+                    : t("préparation", "draft")}
+                </button>
+              ))}
+              {editing && (
+                <button type="button" onClick={addConfiguration}>
+                  {t("Ajouter une configuration", "Add configuration")}
+                </button>
+              )}
+              {selectedConfig && (
+                <div className="freight-configuration">
+                  {editing ? (
+                    <label>
+                      {t("Nom", "Name")}
+                      <input
+                        value={selectedConfig.name}
+                        onChange={(event) =>
+                          updateConfig(selectedConfig.id, {
+                            name: event.target.value,
+                          })
+                        }
+                      />
+                    </label>
+                  ) : (
+                    <b>{selectedConfig.name}</b>
+                  )}
+                  <p>
+                    {t("Tare", "Tare")}: {num(selectedConfig.tareKg, "kg")} ·{" "}
+                    {t("Charge utile max.", "Payload limit")}:{" "}
+                    {num(selectedConfig.payloadLimitKg, "kg")} ·{" "}
+                    {t("Brut max.", "Gross limit")}:{" "}
+                    {num(selectedConfig.grossLimitKg, "kg")}
+                  </p>
+                  {(() => {
+                    const load = calculateLoad(
+                      selectedConfig,
+                      new Map(
+                        articles.map((item) => [
+                          item.id,
+                          { netKg: item.netKg },
+                        ]),
+                      ),
+                    );
+                    return (
+                      <p>
+                        {t("Brut calculé", "Calculated gross")}:{" "}
+                        {num(load.calculatedGrossKg, "kg")} ·{" "}
+                        {t("Brut mesuré", "Measured gross")}:{" "}
+                        {num(load.measuredGrossKg, "kg")} ·{" "}
+                        {t("Brut retenu", "Retained gross")}:{" "}
+                        {num(load.retainedGrossKg, "kg")}
+                        {load.contradictory && (
+                          <small role="alert">
+                            {" "}
+                            ·{" "}
+                            {t(
+                              "Pesée contradictoire suspendue",
+                              "Contradictory weighing suspended",
+                            )}
+                          </small>
+                        )}
+                        {load.limitExceeded && (
+                          <small role="alert">
+                            {" "}
+                            · {t("Limite dépassée", "Limit exceeded")}
+                          </small>
+                        )}
+                        {!load.complete && (
+                          <small>
+                            {" "}
+                            · {t("Masse incomplète", "Incomplete mass")} (
+                            {load.missing.length})
+                          </small>
+                        )}
+                      </p>
+                    );
+                  })()}
+                  {editing && (
+                    <>
+                      <label>
+                        {t("Tare kg", "Tare kg")}
+                        <input
+                          inputMode="decimal"
+                          value={selectedConfig.tareKg ?? ""}
+                          onChange={(event) =>
+                            updateConfig(selectedConfig.id, {
+                              tareKg: decimal(event.target.value),
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        {t("Charge utile max. kg", "Payload limit kg")}
+                        <input
+                          inputMode="decimal"
+                          value={selectedConfig.payloadLimitKg ?? ""}
+                          onChange={(event) =>
+                            updateConfig(selectedConfig.id, {
+                              payloadLimitKg: decimal(event.target.value),
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        {t("Poids brut max. kg", "Gross limit kg")}
+                        <input
+                          inputMode="decimal"
+                          value={selectedConfig.grossLimitKg ?? ""}
+                          onChange={(event) =>
+                            updateConfig(selectedConfig.id, {
+                              grossLimitKg: decimal(event.target.value),
+                            })
+                          }
+                        />
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={selectedConfig.partialAllowed}
+                          onChange={(event) =>
+                            updateConfig(selectedConfig.id, {
+                              partialAllowed: event.target.checked,
+                            })
+                          }
+                        />
+                        {t(
+                          "Autoriser le chargement partiel",
+                          "Allow partial load",
+                        )}
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={selectedConfig.status === "confirmed"}
+                          onChange={(event) =>
+                            updateConfig(selectedConfig.id, {
+                              status: event.target.checked
+                                ? "confirmed"
+                                : "draft",
+                            })
+                          }
+                        />
+                        {t(
+                          "Configuration confirmée",
+                          "Configuration confirmed",
+                        )}
+                      </label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={selectedConfig.publish}
+                          onChange={(event) =>
+                            updateConfig(selectedConfig.id, {
+                              publish: event.target.checked,
+                            })
+                          }
+                        />
+                        {t(
+                          "Publier la configuration sur la fiche",
+                          "Publish configuration on product sheet",
+                        )}
+                      </label>
+                      <div className="freight-line">
+                        <select
+                          aria-label={t("Article du chargement", "Load item")}
+                          value={lineArticle}
+                          onChange={(event) =>
+                            setLineArticle(event.target.value)
+                          }
+                        >
+                          <option value="">—</option>
+                          {articles.map((article) => (
+                            <option key={article.id} value={article.id}>
+                              {article.name}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          aria-label={t("Quantité chargée", "Load quantity")}
+                          type="number"
+                          min="1"
+                          max="9999"
+                          value={lineQty}
+                          onChange={(event) => setLineQty(event.target.value)}
+                        />
+                        <input
+                          aria-label={t(
+                            "Compartiment de la ligne",
+                            "Line compartment",
+                          )}
+                          value={lineCompartment}
+                          onChange={(event) =>
+                            setLineCompartment(event.target.value)
+                          }
+                        />
+                        <select
+                          aria-label={t("Rôle du chargement", "Load role")}
+                          value={lineRole}
+                          onChange={(event) =>
+                            setLineRole(event.target.value as LoadLine["role"])
+                          }
+                        >
+                          <option value="content">
+                            {t("Contenu", "Contents")}
+                          </option>
+                          <option value="per-unit">
+                            {t("Par unité", "Per unit")}
+                          </option>
+                          <option value="fixed">
+                            {t("Fixe par colis", "Fixed per package")}
+                          </option>
+                        </select>
+                        {lineRole === "per-unit" && (
+                          <select
+                            aria-label={t("Unité de référence", "Basis item")}
+                            value={lineBasis}
+                            onChange={(event) =>
+                              setLineBasis(event.target.value)
+                            }
+                          >
+                            <option value="">—</option>
+                            {articles.map((article) => (
+                              <option key={article.id} value={article.id}>
+                                {article.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                        <button
+                          type="button"
+                          disabled={!lineArticle}
+                          onClick={addLoadLine}
+                        >
+                          {t("Ajouter ligne", "Add line")}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                  <ul>
+                    {selectedConfig.contents.map((line, index) => (
+                      <li key={index}>
+                        {articles.find((article) => article.id === line.article)
+                          ?.name ?? line.article}{" "}
+                        · {line.quantity} ·{" "}
+                        {t(
+                          line.role === "fixed"
+                            ? "fixe par colis"
+                            : line.role === "per-unit"
+                              ? "par unité"
+                              : "contenu",
+                          line.role === "fixed"
+                            ? "fixed per package"
+                            : line.role === "per-unit"
+                              ? "per unit"
+                              : "contents",
+                        )}
+                        {line.basisArticle
+                          ? ` · ${t("pour", "for")} ${articles.find((article) => article.id === line.basisArticle)?.name ?? line.basisArticle}`
+                          : ""}
+                        {line.compartment
+                          ? ` · ${t("compartiment", "compartment")} ${line.compartment}`
+                          : ""}
+                        {editing && (
+                          <label>
+                            {t("Compartiment", "Compartment")}
+                            <input
+                              aria-label={t(
+                                "Modifier le compartiment",
+                                "Edit compartment",
+                              )}
+                              value={line.compartment}
+                              onChange={(event) =>
+                                updateConfig(selectedConfig.id, {
+                                  contents: selectedConfig.contents.map(
+                                    (row, i) =>
+                                      i === index
+                                        ? {
+                                            ...row,
+                                            compartment: event.target.value,
+                                          }
+                                        : row,
+                                  ),
+                                })
+                              }
+                            />
+                          </label>
+                        )}
+                        {editing && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateConfig(selectedConfig.id, {
+                                contents: selectedConfig.contents.filter(
+                                  (_, i) => i !== index,
+                                ),
+                              })
+                            }
+                          >
+                            {t("Retirer", "Remove")}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                  <p>
+                    {t("Pesées applicables", "Applicable weighings")}:{" "}
+                    {selectedConfig.weighings
+                      .filter(
+                        (weighing) =>
+                          weighing.configRevision === selectedConfig.revision,
+                      )
+                      .map(
+                        (weighing) =>
+                          `${num(weighing.grossKg, "kg")} · ${weighing.date}`,
+                      )
+                      .join("; ") || "—"}
+                  </p>
+                  {editing && (
+                    <div className="freight-line">
+                      <label>
+                        {t("Brut mesuré kg", "Measured gross kg")}
+                        <input
+                          inputMode="decimal"
+                          value={weighValue}
+                          onChange={(event) =>
+                            setWeighValue(event.target.value)
+                          }
+                        />
+                      </label>
+                      <label>
+                        {t("Source et justificatif", "Source and evidence")}
+                        <input
+                          value={weighSource}
+                          onChange={(event) =>
+                            setWeighSource(event.target.value)
+                          }
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={!weighValue || !weighSource.trim()}
+                        onClick={addWeighing}
+                      >
+                        {t("Ajouter la pesée", "Add weighing")}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </details>
+          )}
           {calc && (
             <>
               <details>
@@ -342,34 +1032,28 @@ export function Logistics({
                     <button
                       disabled={!editing}
                       aria-label={t("Principal", "Default") + " · " + p.label}
-                      aria-pressed={p.index === f.principal}
+                      aria-pressed={p.preferred}
                       onClick={() => {
-                        patch({ principal: p.index });
+                        patch({ principal: p.relation });
                         setSim({ ...sim, choice: -1 });
                       }}
                     >
-                      {p.index === f.principal ? "★" : "☆"}
+                      {p.preferred ? "★" : "☆"}
                     </button>
                     <div>
                       <b>{p.label}</b>
                       <small>
                         {t("Capacité", "Capacity")} {p.capacity} ·{" "}
-                        {num(p.litres / 1000, "m³")}
+                        {num(p.litres === null ? null : p.litres / 1000, "m³")}
                       </small>
                     </div>
                     <span>
                       {p.tare === null
-                        ? t("Plein · 56,5 kg", "Full · 56.5 kg")
+                        ? t("Tare inconnue", "Tare unknown")
                         : t("Tare", "Tare") + " " + num(p.tare, "kg")}
                     </span>
                   </div>
                 ))}
-                <small>
-                  {t(
-                    "Solo et Quad sont fictifs. La pesée du FLY concerne deux X8 de 12 kg avec lyres. Tare et chargement partiel à préciser.",
-                    "Solo and Quad are fictional. FLY weight applies to two 12 kg X8 units with brackets. Tare and partial load unknown.",
-                  )}
-                </small>
               </details>
               <details open>
                 <summary>
@@ -390,7 +1074,7 @@ export function Logistics({
                     >
                       {packages.map((p, i) => (
                         <option key={i} value={i}>
-                          {p.index === f.principal ? "★ " : ""}
+                          {p.preferred ? "★ " : ""}
                           {p.label}
                         </option>
                       ))}
@@ -472,14 +1156,206 @@ export function Logistics({
                         </p>
                         <small>
                           {t(
-                            "Démo sur une référence. Optimisation combinée prévue en 0.4.",
-                            "Single-item demo. Combined optimisation planned for 0.4.",
+                            "Simulation temporaire fondée sur le lien et les mesures enregistrées. Un colis partiel exige une configuration confirmée pour son brut.",
+                            "Temporary simulation uses the saved link and measurements. A partial package needs a confirmed configuration to determine gross weight.",
                           )}
                         </small>
                       </div>
                     )}
                     {sim.advanced && (
                       <div className="compare">
+                        <fieldset>
+                          <legend>
+                            {t(
+                              "Demande multiréférence temporaire",
+                              "Temporary multi-item demand",
+                            )}
+                          </legend>
+                          <p>
+                            {t("Demande actuelle", "Current demand")}: {qty} ×{" "}
+                            {d.code}
+                          </p>
+                          {extraDemand.map((row, index) => (
+                            <p key={index}>
+                              {row.quantity} ×{" "}
+                              {articles.find((item) => item.id === row.article)
+                                ?.name ?? row.article}{" "}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExtraDemand((rows) =>
+                                    rows.filter((_, i) => i !== index),
+                                  )
+                                }
+                              >
+                                {t("Retirer", "Remove")}
+                              </button>
+                            </p>
+                          ))}
+                          <div className="freight-line">
+                            <select
+                              aria-label={t("Référence à ajouter", "Add item")}
+                              value={demandArticle}
+                              onChange={(event) =>
+                                setDemandArticle(event.target.value)
+                              }
+                            >
+                              <option value="">—</option>
+                              {articles.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.name}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              aria-label={t(
+                                "Quantité demandée",
+                                "Demand quantity",
+                              )}
+                              type="number"
+                              min="1"
+                              max="9999"
+                              value={demandQuantity}
+                              onChange={(event) =>
+                                setDemandQuantity(event.target.value)
+                              }
+                            />
+                            <button
+                              type="button"
+                              disabled={!demandArticle}
+                              onClick={addDemand}
+                            >
+                              {t("Ajouter à la demande", "Add to demand")}
+                            </button>
+                          </div>
+                          <small>
+                            {t(
+                              "La recherche s’exécute dans un worker séparé. Fermer cette comparaison annule le calcul en cours.",
+                              "The search runs in a separate worker. Closing this comparison cancels the current calculation.",
+                            )}
+                          </small>
+                        </fieldset>
+                        {comparisonBusy && (
+                          <p role="status">
+                            {t(
+                              "Recherche des chargements…",
+                              "Searching load configurations…",
+                            )}
+                          </p>
+                        )}
+                        {comparisonError && (
+                          <p role="alert">{comparisonError}</p>
+                        )}
+                        {comparison && (
+                          <>
+                            <p role="status">
+                              {comparison.status === "complete"
+                                ? t("Recherche complète", "Complete search")
+                                : t(
+                                    "Recherche bornée · résultats incomplets",
+                                    "Bounded search · results incomplete",
+                                  )}{" "}
+                              · {comparison.nodes}{" "}
+                              {t("états explorés", "states explored")}
+                            </p>
+                            {comparison.scenarios.length ? (
+                              <>
+                                <p>
+                                  {t("Minimum colis", "Minimum packages")}:{" "}
+                                  {comparison.minima.packages
+                                    .map(
+                                      (index) =>
+                                        comparison.scenarios[index].packages,
+                                    )
+                                    .join(", ") || "—"}{" "}
+                                  · {t("Minimum brut", "Minimum gross")}:{" "}
+                                  {comparison.minima.grossKg
+                                    .map((index) =>
+                                      comparison.scenarios[
+                                        index
+                                      ].knownGrossKg.toLocaleString(locale),
+                                    )
+                                    .join(", ") || "—"}{" "}
+                                  kg · {t("Minimum volume", "Minimum volume")}:{" "}
+                                  {comparison.minima.volumeM3
+                                    .map(
+                                      (index) =>
+                                        comparison.scenarios[
+                                          index
+                                        ].volumeM3?.toLocaleString(locale) ??
+                                        "—",
+                                    )
+                                    .join(", ") || "—"}{" "}
+                                  m³
+                                </p>
+                                <table>
+                                  <thead>
+                                    <tr>
+                                      <th>
+                                        {t(
+                                          "Solution non dominée",
+                                          "Non-dominated solution",
+                                        )}
+                                      </th>
+                                      <th>{t("Colis", "Packages")}</th>
+                                      <th>{t("Brut connu", "Known gross")}</th>
+                                      <th>{t("Volume", "Volume")}</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {comparison.pareto.map((index) => {
+                                      const scenario =
+                                        comparison.scenarios[index];
+                                      return (
+                                        <tr key={index}>
+                                          <td>
+                                            {Object.entries(scenario.counts)
+                                              .map(
+                                                ([id, count]) =>
+                                                  `${count} × ${calculationInput.configurations.find((item) => item.id === id)?.name ?? id}`,
+                                              )
+                                              .join(" · ")}
+                                          </td>
+                                          <td>{scenario.packages}</td>
+                                          <td>
+                                            {scenario.grossComplete
+                                              ? num(scenario.knownGrossKg, "kg")
+                                              : t("Incomplet", "Incomplete")}
+                                          </td>
+                                          <td>
+                                            {num(scenario.volumeM3, "m³")}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </>
+                            ) : (
+                              <p>
+                                {t(
+                                  "Aucune couverture complète démontrée.",
+                                  "No complete coverage demonstrated.",
+                                )}
+                              </p>
+                            )}
+                            {comparison.rejected.length > 0 && (
+                              <small>
+                                {t(
+                                  "Configurations écartées",
+                                  "Rejected configurations",
+                                )}
+                                :{" "}
+                                {comparison.rejected
+                                  .map(
+                                    (item) =>
+                                      `${item.configuration} · ${item.reason}`,
+                                  )
+                                  .join("; ")}
+                              </small>
+                            )}
+                          </>
+                        )}
                         <b>
                           {t(
                             "Simulation · une solution à la fois",
@@ -669,7 +1545,10 @@ export function Logistics({
                   <select
                     value={f.system}
                     onChange={(ev) =>
-                      patch({ system: ev.target.value, verified: false })
+                      patch({
+                        system: ev.target.value as typeof f.system,
+                        verified: false,
+                      })
                     }
                   >
                     {["SH", "NC", "TARIC"].map((x, i) => (

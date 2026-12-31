@@ -24,6 +24,8 @@ import { generate } from "./directory";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync as DB } from "node:sqlite";
 import type { Details, Identification, Snapshot } from "./service";
+import { validateLogisticsProfile } from "./logistics";
+import { validatePlannerProfile } from "./planner";
 
 export const kinds = [
   "equipment",
@@ -80,14 +82,26 @@ export function families(db: DB) {
     .all() as unknown as Snapshot["families"];
 }
 export function articles(db: DB, only?: string) {
+  const logistics = db
+    .prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='article_logistics_profile'",
+    )
+    .get();
+  const planner = db
+    .prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='article_planner_profile'",
+    )
+    .get();
   const rows = db
     .prepare(
-      `SELECT a.*,b.name brand,t.name translation,z.impedance_ohm,src.input_text,src.unit_id,m.net_kg,m.width_mm,m.height_mm,m.depth_mm,m.distributed_reason
+      `SELECT a.*,b.name brand,t.name translation,z.impedance_ohm,src.input_text,src.unit_id,m.net_kg,m.width_mm,m.height_mm,m.depth_mm,m.distributed_reason${logistics ? ",lp.profile logistics_profile" : ""}${planner ? ",pp.profile planner_profile" : ""}
  FROM article_directory a LEFT JOIN brand b ON b.id=a.brand_id
  LEFT JOIN name_translation t ON t.article_id=a.id AND t.locale='en'
  LEFT JOIN article_measure m ON m.article_id=a.id
  LEFT JOIN article_impedance z ON z.article_id=a.id
  LEFT JOIN impedance_source src ON src.article_id=a.id
+ ${logistics ? "LEFT JOIN article_logistics_profile lp ON lp.article_id=a.id" : ""}
+ ${planner ? "LEFT JOIN article_planner_profile pp ON pp.article_id=a.id" : ""}
  WHERE (? IS NULL OR a.id=?) ORDER BY a.code`,
     )
     .all(only ?? null, only ?? null);
@@ -170,6 +184,20 @@ export function articles(db: DB, only?: string) {
         distributedReason: String(a.distributed_reason ?? ""),
       },
       identification,
+      ...(a.logistics_profile
+        ? {
+            logisticsProfile: JSON.parse(
+              String(a.logistics_profile),
+            ) as Details["logisticsProfile"],
+          }
+        : {}),
+      ...(a.planner_profile
+        ? {
+            plannerProfile: JSON.parse(
+              String(a.planner_profile),
+            ) as Details["plannerProfile"],
+          }
+        : {}),
       description,
       presentation,
       ...(control
@@ -626,6 +654,10 @@ export function save(
       data.impedance !== old.impedance ||
       data.net_kg !== old.net_kg ||
       !equal(physical, old.physical) ||
+      (data.logisticsProfile !== undefined &&
+        !equal(data.logisticsProfile, old.logisticsProfile ?? null)) ||
+      (data.plannerProfile !== undefined &&
+        !equal(data.plannerProfile, old.plannerProfile ?? null)) ||
       !equal(publicTags(d.tags), publicTags(prev.tags));
     const status =
       significant && prev.review === 2 ? "pending_review" : reviews[d.review];
@@ -781,6 +813,56 @@ export function save(
       physical.distributedReason.trim() || null,
       id,
     );
+    if (data.logisticsProfile !== undefined) {
+      const logisticsProfile = JSON.stringify(
+        validateLogisticsProfile(data.logisticsProfile),
+      );
+      const existing = db
+        .prepare(
+          "SELECT revision,profile FROM article_logistics_profile WHERE article_id=?",
+        )
+        .get(id);
+      if (existing?.profile !== logisticsProfile) {
+        if (existing)
+          run(
+            "UPDATE article_logistics_profile SET revision=revision+1,profile=? WHERE article_id=? AND revision=?",
+            logisticsProfile,
+            id,
+            Number(existing.revision),
+          );
+        else
+          run(
+            "INSERT INTO article_logistics_profile(article_id,revision,profile) VALUES(?,1,?)",
+            id,
+            logisticsProfile,
+          );
+      }
+    }
+    if (data.plannerProfile !== undefined) {
+      const plannerProfile = JSON.stringify(
+        validatePlannerProfile(data.plannerProfile),
+      );
+      const existing = db
+        .prepare(
+          "SELECT revision,profile FROM article_planner_profile WHERE article_id=?",
+        )
+        .get(id);
+      if (existing?.profile !== plannerProfile) {
+        if (existing)
+          run(
+            "UPDATE article_planner_profile SET revision=revision+1,profile=? WHERE article_id=? AND revision=?",
+            plannerProfile,
+            id,
+            Number(existing.revision),
+          );
+        else
+          run(
+            "INSERT INTO article_planner_profile(article_id,revision,profile) VALUES(?,1,?)",
+            id,
+            plannerProfile,
+          );
+      }
+    }
     if (answersChanged) writeAnswers(db, id, answers);
     if (photoChanged)
       cleanup = storePhoto(db, mediaDir, id, data.image!, pending);

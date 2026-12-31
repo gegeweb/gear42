@@ -36,6 +36,10 @@ import type {
   RelationshipDraft,
   RelationshipEvent,
 } from "./relationships";
+import { validateLogisticsProfile } from "./logistics";
+import type { LogisticsProfile } from "./logistics";
+import { expandComposition, validatePlannerProfile } from "./planner";
+import type { PlannerProfile } from "./planner";
 export type Locale = "fr" | "en";
 export type Theme = "dark" | "light" | "system";
 export type Catalog = { id: string; name: string };
@@ -130,6 +134,8 @@ export type Details = {
   impedance: number | null;
   net_kg: number | null;
   relationshipDraft?: RelationshipDraft;
+  logisticsProfile?: LogisticsProfile;
+  plannerProfile?: PlannerProfile;
 };
 export type Snapshot = Catalog & {
   thumbnails?: Record<string, string>;
@@ -199,7 +205,8 @@ export class Service {
     return this.repo.read();
   }
   update(id: string, data: Details) {
-    if (!this.repo.read().articles.some((a) => a.id === id))
+    const current = this.repo.read();
+    if (!current.articles.some((a) => a.id === id))
       throw Error("Unknown article");
     const { name, description, impedance, net_kg } = data;
     if (typeof description !== "string") throw Error("Invalid description");
@@ -226,7 +233,62 @@ export class Service {
       impedance,
       impedanceInput: data.impedanceInput,
       net_kg,
+      logisticsProfile: data.logisticsProfile
+        ? validateLogisticsProfile(data.logisticsProfile)
+        : undefined,
+      plannerProfile: data.plannerProfile
+        ? validatePlannerProfile(data.plannerProfile)
+        : undefined,
     };
+    if (saved.plannerProfile) {
+      const articleIds = new Set(current.articles.map((article) => article.id));
+      for (const assessment of saved.plannerProfile.compatibilityAssessments)
+        if (assessment.peer === id || !articleIds.has(assessment.peer))
+          throw Error("Invalid compatibility peer");
+      for (const rule of saved.plannerProfile.compatibilityRules)
+        if (
+          rule.criteria.some(
+            (criterion) =>
+              !current.directory.dictionary.some(
+                (property) => property.id === criterion.property,
+              ),
+          )
+        )
+          throw Error("Unknown compatibility property");
+      for (const requirement of saved.plannerProfile.requirements)
+        if (
+          requirement.candidates.some(
+            (candidate) => !articleIds.has(candidate.article),
+          )
+        )
+          throw Error("Unknown requirement candidate");
+      for (const line of saved.plannerProfile.composition)
+        if (!articleIds.has(line.article) || line.article === id)
+          throw Error("Invalid composition article");
+      const graph = new Map(
+        current.articles.map((article) => [
+          article.id,
+          article.plannerProfile?.composition ?? [],
+        ]),
+      );
+      graph.set(id, saved.plannerProfile.composition);
+      for (const article of current.articles)
+        if (expandComposition(article.id, 1, graph).cycles.length)
+          throw Error("Composition cycle");
+    }
+    for (const config of saved.logisticsProfile?.configurations ?? []) {
+      if (
+        config.contents.some(
+          (line) =>
+            !current.articles.some((article) => article.id === line.article) ||
+            (line.basisArticle &&
+              !current.articles.some(
+                (article) => article.id === line.basisArticle,
+              )),
+        )
+      )
+        throw Error("Unknown load configuration article");
+    }
     if (data.relationshipDraft) {
       const current = this.repo.read();
       if (current.token !== data.relationshipDraft.catalogToken)

@@ -71,6 +71,14 @@ const relationsDDL = readFileSync(
   join(__dirname, "../../docs/sql/migrate-v10-v11.sql"),
   "utf8",
 );
+const logisticsDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v11-v12.sql"),
+  "utf8",
+);
+const plannerDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v12-v13.sql"),
+  "utf8",
+);
 const imageDDL = readFileSync(
   join(__dirname, "../../docs/sql/migrate-v8-v9.sql"),
   "utf8",
@@ -105,14 +113,21 @@ function referenceSchemas() {
     db.exec(pdfDDL);
     const v10 = structure(db);
     db.exec(relationsDDL);
-    return { v3, v4, v5, v6, v7, v8, v9, v10, v11: structure(db) };
+    const v11 = structure(db);
+    db.exec(logisticsDDL);
+    const v12 = structure(db);
+    db.exec(plannerDDL);
+    return { v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13: structure(db) };
   } finally {
     db.close();
   }
 }
 const schemas = referenceSchemas();
 
-function validateStructure(db: DB, v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11) {
+function validateStructure(
+  db: DB,
+  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13,
+) {
   check(db);
   equal(structure(db), schemas[`v${v}`]);
   if (!db.prepare("SELECT 1 FROM catalog WHERE singleton=1").get())
@@ -168,8 +183,8 @@ function validateStructure(db: DB, v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11) {
 type Inventory = { digest: string; counts: Record<string, number> };
 function inventory(
   db: DB,
-  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11,
-  from: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
+  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13,
+  from: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12,
   previous?: Inventory,
 ): Inventory {
   const counts: Record<string, number> = {};
@@ -511,6 +526,16 @@ function migrateRelations(db: DB) {
     throw error;
   }
 }
+function migrateLogistics(db: DB) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(logisticsDDL);
+    db.exec("COMMIT");
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw error;
+  }
+}
 function size(path: string): number {
   const info = lstatSync(path, { bigint: true });
   if (info.isSymbolicLink() || (!info.isFile() && !info.isDirectory()))
@@ -538,13 +563,15 @@ export function upgrade(path: string) {
       n === 8 ||
       n === 9 ||
       n === 10 ||
-      n === 11
+      n === 11 ||
+      n === 12 ||
+      n === 13
     )
       validateStructure(db, n);
     else source(db);
     return n;
   });
-  if (v === 11) return;
+  if (v === 13) return;
   const dir = dirname(path);
   const fs = statfsSync(dir);
   if (fs.bavail * fs.bsize < size(dir) + statSync(path).size * 4 + 1048576)
@@ -571,8 +598,8 @@ export function upgrade(path: string) {
       fromVersion !== undefined
         ? inventory(
             db,
-            v as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
-            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
+            v as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12,
+            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12,
           )
         : source(db);
     const baseline = snapshot(lock);
@@ -586,7 +613,9 @@ export function upgrade(path: string) {
       try {
         if (v < 10)
           migrateDictionary(db, baseline, v as 3 | 4 | 5 | 6 | 7 | 8 | 9);
-        migrateRelations(db);
+        if (v < 11) migrateRelations(db);
+        if (v < 12) migrateLogistics(db);
+        if (v < 13) db.exec(plannerDDL);
       } finally {
         db.close();
       }
@@ -603,6 +632,8 @@ export function upgrade(path: string) {
         try {
           converted = populate(db, src);
           migrateRelations(db);
+          migrateLogistics(db);
+          db.exec(plannerDDL);
         } finally {
           db.close();
         }
@@ -611,20 +642,20 @@ export function upgrade(path: string) {
       }
     }
     const validate = (db: DB) => {
-      equal(version(db), 11);
+      equal(version(db), 13);
       if ("digest" in baseline) {
         equal(
           inventory(
             db,
-            11,
-            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
+            13,
+            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12,
             baseline,
           ),
           baseline,
         );
         articles(db);
       } else {
-        validateStructure(db, 11);
+        validateStructure(db, 13);
         if (!converted) throw Error("Missing legacy snapshot");
         verify(db, converted);
       }
@@ -644,7 +675,7 @@ export function upgrade(path: string) {
         join(work, "report.json"),
         JSON.stringify({
           from: v,
-          to: 11,
+          to: 13,
           ...counts,
           verified: true,
         }),

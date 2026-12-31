@@ -3,6 +3,24 @@
   gap: 10px;
   font-size: 13px;
 }
+.compatibility {
+  display: grid;
+  gap: 10px;
+  max-width: 780px;
+}
+.compatibility > p,
+.compatibility [role="status"] {
+  margin: 0;
+  padding: 12px;
+  background: var(--panel);
+  border-radius: 8px;
+}
+.compatibility [role="status"] ul {
+  margin-bottom: 0;
+}
+.compatibility [role="status"] small {
+  color: var(--muted);
+}
 .assoc-tools {
   display: flex;
   align-items: center;

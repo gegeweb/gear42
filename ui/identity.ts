@@ -1,5 +1,6 @@
 import { validSymbol } from "../desktop/validation";
 import { freightDemo } from "./freight";
+import { logisticsProfile } from "../desktop/logistics";
 import type { Snapshot, Identification } from "../desktop/service";
 type Article = Snapshot["articles"][number];
 export type Translate = (fr: string, en: string) => string;
@@ -26,16 +27,19 @@ export function speakerDemo(a: Article) {
 }
 export function identity(c: Snapshot, a: Article): Identity {
   const { kind, ...data } = a.identification!;
-  const freight =
-    session.get(c.id + "/" + a.id)?.freight ?? freightDemo(speakerDemo(a));
+  const cached = session.get(c.id + "/" + a.id);
+  const freight = {
+    ...freightDemo(speakerDemo(a)),
+    ...(a.logisticsProfile ?? (cached ? logisticsProfile(cached.freight) : {})),
+  };
   return {
     ...data,
     freight: {
       ...freight,
       kind,
       transport:
-        a.physical?.dimensions.map((n) => n?.toString() ?? "") ??
-        freight.transport,
+        (a.physical?.dimensions.map((n) => n?.toString() ?? "") as
+          [string, string, string] | undefined) ?? freight.transport,
       distributed: !!a.physical?.distributedReason,
       distributedReason: a.physical?.distributedReason ?? "",
     },

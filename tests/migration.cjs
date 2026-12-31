@@ -84,7 +84,7 @@ for (const v of [1, 2])
 for (const [name, sql] of [
   ["collision", "UPDATE article SET code='É' WHERE code='02'"],
   ["cycle", "UPDATE family SET parent_id=id"],
-  ["unsupported", "PRAGMA user_version=12"],
+  ["unsupported", "PRAGMA user_version=14"],
   [
     "broken link",
     "PRAGMA foreign_keys=OFF;UPDATE article SET family_id='absent'",
@@ -258,7 +258,7 @@ for (const impedance of [8.125, 0, null])
       assert.equal(repo.history(after.id).length, 1);
       const db = new DatabaseSync(path, { readOnly: true });
       try {
-        assert.equal(db.prepare("PRAGMA user_version").get().user_version, 11);
+        assert.equal(db.prepare("PRAGMA user_version").get().user_version, 13);
         assert.equal(
           db.prepare("SELECT changes FROM article_revision").get().changes,
           changes,
@@ -407,7 +407,7 @@ for (const v of [4, 5, 6, 7, 8, 9])
     repo.close();
     const saved = new DatabaseSync(path, { readOnly: true });
     try {
-      assert.equal(saved.prepare("PRAGMA user_version").get().user_version, 11);
+      assert.equal(saved.prepare("PRAGMA user_version").get().user_version, 13);
       assert.deepEqual(
         saved.prepare("SELECT * FROM article_impedance").get(),
         original,
@@ -464,7 +464,7 @@ test("interrupted process after atomic replacement leaves a protected catalog an
   );
 });
 
-test("v10 upgrades atomically to v11 without changing catalog data", (t) => {
+test("v10 upgrades atomically to v13 without changing catalog data", (t) => {
   const root = mkdtempSync(join(tmpdir(), "gear42-v10-"));
   const repo = new SQLite(root),
     service = new Service(repo);
@@ -472,13 +472,13 @@ test("v10 upgrades atomically to v11 without changing catalog data", (t) => {
     repo.close();
     rmSync(root, { recursive: true, force: true });
   });
-  const created = service.create("Migration 10 → 11"),
+  const created = service.create("Migration 10 → 13"),
     id = created.id,
     path = join(root, id, "catalog.sqlite");
   repo.close();
   const raw = new DatabaseSync(path);
   raw.exec(
-    "DROP TRIGGER catalog_relation_validate_article_kind; DROP TABLE catalog_relation_event; DROP TABLE catalog_relation; PRAGMA user_version=10",
+    "DROP TRIGGER catalog_relation_validate_article_kind; DROP TABLE article_logistics_profile; DROP TABLE article_planner_profile; DROP TABLE catalog_relation_event; DROP TABLE catalog_relation; PRAGMA user_version=10",
   );
   const prior = {
     articles: raw.prepare("SELECT * FROM article ORDER BY id").all(),
@@ -494,7 +494,7 @@ test("v10 upgrades atomically to v11 without changing catalog data", (t) => {
   assert.deepEqual(migrated.articles, created.articles);
   const check = new DatabaseSync(path, { readOnly: true });
   try {
-    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 11);
+    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 13);
     assert.deepEqual(
       check.prepare("SELECT * FROM article ORDER BY id").all(),
       prior.articles,
@@ -511,6 +511,104 @@ test("v10 upgrades atomically to v11 without changing catalog data", (t) => {
     );
     assert.deepEqual(check.prepare("SELECT * FROM catalog_relation").all(), []);
     assert.deepEqual(check.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    check.close();
+  }
+});
+
+test("v11 upgrades to v13 without changing associations or article revisions", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "gear42-v11-"));
+  const repo = new SQLite(root),
+    service = new Service(repo);
+  t.after(() => {
+    repo.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const created = service.create("Migration 11 → 13"),
+    id = created.id,
+    path = join(root, id, "catalog.sqlite");
+  repo.close();
+  const raw = new DatabaseSync(path);
+  raw.exec(
+    "DROP TABLE article_logistics_profile; DROP TABLE article_planner_profile; PRAGMA user_version=11",
+  );
+  const before = {
+    articles: raw.prepare("SELECT * FROM article ORDER BY id").all(),
+    measures: raw
+      .prepare("SELECT * FROM article_measure ORDER BY article_id")
+      .all(),
+    relationships: raw
+      .prepare("SELECT * FROM catalog_relation ORDER BY id")
+      .all(),
+    events: raw
+      .prepare("SELECT * FROM catalog_relation_event ORDER BY id")
+      .all(),
+    revisions: raw
+      .prepare("SELECT * FROM article_revision ORDER BY article_id,revision")
+      .all(),
+  };
+  raw.close();
+  const migrated = service.open(id);
+  assert.deepEqual(migrated.articles, created.articles);
+  const check = new DatabaseSync(path, { readOnly: true });
+  try {
+    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 13);
+    assert.deepEqual(
+      check.prepare("SELECT * FROM article ORDER BY id").all(),
+      before.articles,
+    );
+    assert.deepEqual(
+      check.prepare("SELECT * FROM article_measure ORDER BY article_id").all(),
+      before.measures,
+    );
+    assert.deepEqual(
+      check.prepare("SELECT * FROM catalog_relation ORDER BY id").all(),
+      before.relationships,
+    );
+    assert.deepEqual(
+      check.prepare("SELECT * FROM catalog_relation_event ORDER BY id").all(),
+      before.events,
+    );
+    assert.deepEqual(
+      check
+        .prepare("SELECT * FROM article_revision ORDER BY article_id,revision")
+        .all(),
+      before.revisions,
+    );
+    assert.deepEqual(check.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    check.close();
+  }
+});
+
+test("v12 upgrades to v13 without changing logistics profiles", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "gear42-v12-"));
+  const repo = new SQLite(root),
+    service = new Service(repo);
+  t.after(() => {
+    repo.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const created = service.create("Migration 12 → 13"),
+    id = created.id,
+    path = join(root, id, "catalog.sqlite");
+  repo.close();
+  const raw = new DatabaseSync(path);
+  raw.exec("DROP TABLE article_planner_profile; PRAGMA user_version=12");
+  const before = raw
+    .prepare("SELECT * FROM article_logistics_profile ORDER BY article_id")
+    .all();
+  raw.close();
+  assert.deepEqual(service.open(id).articles, created.articles);
+  const check = new DatabaseSync(path, { readOnly: true });
+  try {
+    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 13);
+    assert.deepEqual(
+      check
+        .prepare("SELECT * FROM article_logistics_profile ORDER BY article_id")
+        .all(),
+      before,
+    );
   } finally {
     check.close();
   }

@@ -19,9 +19,9 @@ La 0.3.0 fournit déjà le dictionnaire, les sources et l’aperçu FR/EN néces
 | Jalon                        | Résultat pour l’utilisateur                                                                                        | Recette décisive                                                                                                                     |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
 | [0.4.0](docs/feuille-0.4.md) | Base article, CSV simple dans les deux sens, image principale, enrichissement assisté et fiche PDF A4 individuelle | Importer une référence, examiner une proposition sourcée, valider, rouvrir et générer un vrai PDF conforme aux données enregistrées. |
-| [0.5.0](docs/feuille-0.5.md) | ✅ Validée localement — échanges complets CSV/XLSX, profils fournisseurs et revue par lots supervisée               | Réimporter réponses complexes, traductions et références d’images sans doublon ni effacement implicite.                              |
-| [0.6.0](docs/feuille-0.6.md) | ✅ Validée localement — [Accessoires et conditionnements](docs/associations-logistique.md), dont les flight-cases | Retrouver accessoires, caisses et capacités depuis les deux articles et sélectionner les relations publiables sur la fiche.          |
-| 0.7.0                        | [Ensembles, compatibilités et calculateur logistique](docs/associations-logistique.md)                             | Comparer des conditionnements et restituer sur la fiche les caractéristiques de transport validées.                                  |
+| [0.5.0](docs/feuille-0.5.md) | ✅ Validée localement — échanges complets CSV/XLSX, profils fournisseurs et revue par lots supervisée              | Réimporter réponses complexes, traductions et références d’images sans doublon ni effacement implicite.                              |
+| [0.6.0](docs/feuille-0.6.md) | ✅ Validée localement — [Accessoires et conditionnements](docs/associations-logistique.md), dont les flight-cases  | Retrouver accessoires, caisses et capacités depuis les deux articles et sélectionner les relations publiables sur la fiche.          |
+| [0.7.0](docs/feuille-0.7.md) | ✅ Validée localement — ensembles, compatibilités persistantes et calculateur logistique                           | Résoudre les besoins et comparer des chargements enregistrés avec restitution filtrée dans les fiches et PDF.                        |
 | Jusqu’à 1.0                  | Fiabilité, performances et distribution multiplateforme                                                            | Rejouer le parcours catalogue → enrichissement → validation → PDF sur les plateformes cibles.                                        |
 | V2 envisagée                 | Médiathèque, gestion documentaire, collections, catalogues PDF, bibliothèque logistique et plans de chargement     | Réutiliser les identités, images, preuves, modèles de fiche et révisions déjà conservés.                                             |
 
@@ -48,6 +48,16 @@ Schéma 9, filtres de suivi, accès aux valeurs manquantes et image principale i
 ### Accessoires et conditionnements · 0.6.0 validée localement
 
 La migration SQLite 10→11, les liens persistants, leur journal append-only, la préférence, la recherche depuis les deux fiches et leur publication filtrée dans le PDF sont implémentés et testés. Les jalons 0.5.0 et 0.6.0 sont validés localement ; leur clôture Git est documentée dans la [feuille détaillée 0.6.0](docs/feuille-0.6.md). Aucune publication distante n’a été effectuée.
+
+### Ensembles, compatibilités et calcul logistique · 0.7.0 validée localement
+
+Le schéma 13 conserve les profils de planification et leurs révisions. Les règles et avis contextualisés, décisions humaines motivées, besoins, candidats, composition imbriquée, configurations de chargement, accessoires de colis et pesées versionnées sont intégrés aux fiches. Le résolveur essaie les candidats alternatifs et borne le partage aux capacités explicitement autorisées. Le calcul multiréférence s’exécute dans un worker, traite les variantes partielles autorisées sans réutiliser leur pesée pleine, et expose minima indépendants, compromis non dominés ou recherche incomplète. Les PDF internes et publics filtrent les associations publiables selon les révisions, validations et statuts. La compilation, les 129 tests métier et les neuf parcours Electron passent sur macOS arm64 ; le détail est consigné dans la [recette 0.7.0](docs/feuille-0.7.md). La version locale est clôturée par un commit et le tag annoté `v0.7.0`, sans publication distante.
+
+### Dette technique retenue après 0.7.0
+
+- Vite signale que le bundle principal dépasse 500 kB minifiés. Mesurer les parcours et la distribution avant de choisir un découpage ou une optimisation ; aucun changement préventif n’est engagé.
+- Les parcours Electron ont été validés sur macOS arm64 uniquement. Windows, Linux et les autres architectures restent à qualifier avant diffusion.
+- Les profils logistiques décrivent les capacités courantes ; les plans logistiques persistants, simulations nommées, collections et documents coordonnés restent hors périmètre et sont reportés en V2.
 
 ## Vérification du premier jalon
 

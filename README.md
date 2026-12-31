@@ -11,7 +11,7 @@ Catalogue de références techniques pour les métiers du spectacle, y compris l
 
 ## État du projet
 
-**Jalons locaux** — Les versions 0.5.0 et 0.6.0 sont validées localement. Le paquet est maintenant en version 0.6.0, sur le schéma SQLite 11. Ces jalons incluent l’échange complet XLSX/CSV, la revue fournisseur supervisée et les associations persistantes d’accessoires et de conditionnements. La compatibilité d’interface a été vérifiée sur macOS arm64 ; les autres plateformes restent à valider avant diffusion. Voir le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md) et les [étapes de développement](ROADMAP.md).
+**Jalons locaux** — Les versions 0.5.0, 0.6.0 et 0.7.0 sont validées localement. Le schéma SQLite courant est le 13. Le paquet reste local et n’est pas déclaré prêt pour diffusion publique. Les parcours d’interface ont été vérifiés sur macOS arm64 ; les autres plateformes restent à valider. Voir le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md) et les [étapes de développement](ROADMAP.md).
 
 **Démonstration** — Utiliser des données fictives. L’identification est persistante. Les limites des autres onglets sont précisées ci-dessous.
 
@@ -60,18 +60,19 @@ Utiliser **⌘F** puis saisir un ou plusieurs débuts de mots. Chaque mot doit c
 
 ## Vérifications sur macOS arm64
 
-- `npm test` compile TypeScript et exécute 108 tests métier, notamment les migrations 1→11, les associations persistantes et leur publication PDF, les réponses techniques, les médias, les profils fournisseur supervisés et les échanges CSV/XLSX simples et complets.
+- `npm test` compile TypeScript et exécute 129 tests métier, notamment les migrations 1→13, les compatibilités et arbitrages persistants, la composition et la résolution de besoins, les configurations et pesées, les calculs de chargement, les publications PDF, les échanges CSV/XLSX et les régressions antérieures.
 - `npm run build` compile le prototype et regroupe les ressources avec Vite.
 - `npm run test:ui:pdf` vérifie l’enrichissement depuis un extrait, un PDF et un CSV, la reprise des décisions et la création des PDF A4 FR/EN sur profil temporaire.
 - `npm run test:ui:technical` vérifie la saisie, les KPI, l’aperçu FR/EN, le redémarrage et la reprise d’une cellule sur profil temporaire.
 - `npm run test:ui:search` vérifie la recherche, les filtres, la lecture exacte d’un QR et le passage aux archives dans un profil temporaire.
 - `npm run test:ui:items` vérifie la gestion des articles depuis la fenêtre principale dans un profil temporaire.
 - `npm run test:ui:csv` vérifie les dialogues natifs, la prévisualisation, la confirmation et l’import transactionnel dans un profil temporaire.
+- `npm run test:ui:planner` vérifie la composition d’un ensemble, la persistance d’une configuration de chargement et l’enregistrement d’une pesée dans Electron.
 - `npm run test:ui` reconstruit puis ouvre Electron avec un profil temporaire. Le parcours vérifié couvre deux catalogues, le filtre Enceintes, le double-clic, la modification, le passage en anglais et au thème clair, la signature et le retour au premier catalogue.
 
 Le test graphique couvre également le brouillon partagé entre onglets, les mesures en français et anglais, la confirmation d’abandon et les onglets vides. Le test vérifie aussi le logo à roue dentée sur l’accueil, dans la barre principale et dans À propos, ainsi que son adaptation au thème système simulé.
 
-**Compatibilité** — La première ouverture d’un catalogue de schéma 1 à 10 le migre vers le schéma 11. Fermer les autres instances au préalable. Une sauvegarde complète est conservée dans un dossier voisin caché `.migration-…/backup`. Les anciennes versions de Gear42 nécessitent cette copie. Voir les [contrôles et la reprise](docs/modele-0.3.md#4-exploitation-et-recette).
+**Compatibilité** — Les catalogues des schémas 1 à 12 migrent vers le schéma 13. Fermer les autres instances au préalable. Une sauvegarde complète est conservée dans un dossier voisin caché `.migration-…/backup`. Voir les [contrôles et la reprise](docs/modele-0.3.md#4-exploitation-et-recette).
 
 ## Essayer la maquette Identification
 
@@ -176,11 +177,17 @@ Ouvrir la X8 puis Logistique. Comparer les résultats pour huit et sept unités.
 
 Pour simuler une licence, ouvrir le second article de démonstration puis Modifier et choisir Immatériel dans Identification. Dans Logistique, saisir une valeur et sélectionner la X8 comme article associé. Pour une nouvelle validation, renseigner marque et SKU ou leurs motifs de dispense.
 
-Dans cet onglet, la nature, le poids, les dimensions de transport et la justification de répartition sont conservés dans SQLite. Valeurs, devises, liens, autres cotes et données douanières restent en mémoire par article et catalogue. La devise par défaut est EUR. Aucune conversion ni production de carnet ATA. Voir le [périmètre détaillé](docs/fiche-logistique.md).
+Dans cet onglet, la nature, le poids, les dimensions de transport, les profils de chargement, les lignes de contenu, la tare, les limites, le statut de confirmation et les pesées liées à une révision sont conservés dans SQLite. Les comparaisons multiréférences restent des simulations temporaires. Une pesée contradictoire ou ancienne est suspendue ; un poids manquant reste inconnu. La devise par défaut est EUR. Aucune conversion ni production de carnet ATA. Voir le [périmètre détaillé](docs/fiche-logistique.md) et la [recette 0.7](docs/feuille-0.7.md).
 
 ## Associations persistantes
 
 Les liens d’accessoires et de conditionnements sont enregistrés dans le catalogue SQLite avec leurs révisions et leur historique. Pour les essayer, créez d’abord un article de type Accessoire ou Conditionnement, puis ouvrez un article Matériel, choisissez Associations → Modifier → « + Association », recherchez l’article par code ou nom et enregistrez. Le lien apparaît aussi depuis sa fiche cible. La capacité et le conditionnement préféré se règlent sur le lien. Une relation n’est incluse dans une fiche PDF que si sa publication est activée et les deux articles validés et actifs. Les anciennes caisses `BOX-*` ne sont pas reprises comme articles.
+
+## Compatibilité, besoins et ensembles
+
+Dans **Compatibilité**, choisir une autre fiche et examiner les critères sur les mêmes occurrences. Enregistrer un avis contextualisé avec domaine, usage, mode, critères réutilisables, sources, arbitrage motivé et autorisation éventuelle de publication. Les valeurs modifiées rendent l’avis à réexaminer. Une exclusion de sécurité bloque la recommandation et une décision humaine ne peut pas effacer l’échec d’un critère requis.
+
+Dans **Besoins / Composition**, décrire les articles inclus dans un ensemble et ses besoins d’usage, leurs quantités et candidats admis. La résolution déplie les ensembles imbriqués, essaie les candidats alternatifs et signale les quantités couvertes, partielles ou à préciser. Le partage d’une capacité entre besoins s’active explicitement. Les boucles de composition sont refusées. Ces éléments sont versionnés avec l’article et filtrés par statut et autorisation lors d’une publication.
 
 ## Comparer deux fiches et essayer Médias et documents
 

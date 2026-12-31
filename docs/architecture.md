@@ -10,10 +10,10 @@ Un service TypeScript orchestre la sélection du catalogue, les préférences et
 
 Sous userData/catalogs, chaque dossier UUID contient catalog.sqlite et media/. Aucun nom saisi ne sert de chemin. Les noms d’affichage peuvent se répéter. Un seul catalogue ouvert par fenêtre. À la réouverture, choisir le catalogue dans la liste. Une nouvelle base reçoit les exemples une seule fois.
 
-| Table | Colonnes et contraintes |
-|---|---|
-| catalog | singleton entier PK égal à 1, name texte obligatoire, locale fr/en, theme dark/light/system |
-| family | id UUID texte PK, parent_id FK nullable vers family, fr et en obligatoires |
+| Table   | Colonnes et contraintes                                                                                 |
+| ------- | ------------------------------------------------------------------------------------------------------- |
+| catalog | singleton entier PK égal à 1, name texte obligatoire, locale fr/en, theme dark/light/system             |
+| family  | id UUID texte PK, parent_id FK nullable vers family, fr et en obligatoires                              |
 | article | id UUID texte PK, code texte unique non vide, name texte non vide, family_id FK obligatoire vers family |
 
 Activer les clés étrangères à chaque ouverture. Utiliser PRAGMA user_version, 0 pour une base vierge, 1 pour ce schéma. Appliquer le DDL, les exemples et le changement de version dans une transaction avec annulation sur erreur. Refuser les versions futures. Avant toute migration destructive, sauvegarder la base fermée et vérifier la restauration. Le prototype ne permet de changer que le nom de la référence. L’arbre et les codes restent fixes.
@@ -36,7 +36,6 @@ Créer deux catalogues sur disque, renommer un exemple, changer langue et thème
 À l’ouverture, une transaction ajoute à article les colonnes description (texte vide par défaut), impedance (Ω) et net_kg (kg). Les mesures sont réelles, positives ou nulles au sens numérique. SQL NULL indique une mesure inconnue, distincte de zéro. Les anciens articles conservent leurs identifiants, codes et noms. Aucune mesure n’est déduite des noms. Seules les nouvelles démonstrations initialisent la X8 à 8 Ω et 12 kg. La 0.1.0 refuse le schéma 2. Aucun retour automatique au schéma 1 n’est prévu.
 
 Le composant ArticleDialog conserve une copie de travail commune aux six onglets. La vue d’ensemble regroupe identification et présentation. Technique et Logistique conservent leur contexte lors du changement de mode si la rubrique reste renseignée. Les associations et documents sont réservés aux jalons 0.4 et 0.5. Le service valide les quatre champs avant une écriture SQL unique. L’impédance est un champ provisoire pour éprouver le parcours avant la mise en place du dictionnaire typé.
-
 
 ## Attribution des identifiants · Proposition pour la 0.2
 
@@ -109,13 +108,20 @@ Exemple de description contenant une référence de propriété fictive.
       "type": "paragraph",
       "content": [
         { "type": "text", "text": "Impédance nominale de " },
-        { "type": "property", "propertyId": "8bd751d4-dbe1-4c54-85a4-b4b2ef194bf3", "marks": ["bold"] },
+        {
+          "type": "property",
+          "propertyId": "8bd751d4-dbe1-4c54-85a4-b4b2ef194bf3",
+          "marks": ["bold"]
+        },
         {
           "type": "ifPresent",
           "propertyId": "11206818-b530-41a1-9af7-215cb52649d6",
           "content": [
             { "type": "text", "text": " et poids net de " },
-            { "type": "property", "propertyId": "11206818-b530-41a1-9af7-215cb52649d6" }
+            {
+              "type": "property",
+              "propertyId": "11206818-b530-41a1-9af7-215cb52649d6"
+            }
           ]
         },
         { "type": "text", "text": "." }
@@ -147,9 +153,15 @@ Pour chaque langue cible, conserver le document traduit, la révision source uti
 
 Enregistrer une reprise contre la révision effectivement consultée. Vérifier cette révision lors de la confirmation pour éviter de déclarer à jour une traduction d’une version dépassée. Ne jamais réécrire les traductions lors de la sauvegarde du texte source.
 
-### Contrôle linguistique des publications · Cible 0.7
+### Contrôle linguistique des publications · Implémenté
 
-Proposition technique — transmettre au service de publication la langue de sortie et le mode standard ou strict, distinct de la destination publique ou interne. Déterminer le contenu retenu pour chaque emplacement du modèle. En standard, réunir les replis dans un rapport à confirmer. En strict, signaler les traductions requises non à jour comme erreurs bloquantes. Contrôler les propriétés dynamiques sur le texte effectivement retenu. Ne pas modifier les documents sources ni les états de traduction. Recalculer le contrôle si le modèle, la langue, le mode ou les données changent avant génération.
+Le service de publication reçoit la langue de sortie et le mode standard ou strict, distincts de la destination publique ou interne. Il détermine le contenu retenu pour chaque emplacement du modèle. En standard, il réunit les replis dans un rapport à confirmer. En strict, il signale les traductions requises non à jour comme erreurs bloquantes. Il contrôle les propriétés dynamiques sur le texte retenu sans modifier les documents sources ni les états de traduction, puis recalcule ce contrôle si le modèle, la langue, le mode ou les données changent avant génération.
+
+### Schéma 13 · Planification, compatibilité et transport
+
+Les schémas 11 et 12 ajoutent les relations d’articles puis les profils logistiques. Le schéma 13 ajoute `article_planner_profile` avec UUID d’article, révision monotone et profil JSON versionné. Il conserve les règles de compatibilité, avis, besoins et lignes de composition. `article_logistics_profile` garde séparément les configurations, contenus, capacités, limites et pesées rattachées à une révision exacte. Les contraintes SQLite vérifient les références d’article, l’identité et le numéro de profil ; le service contrôle les références croisées, les cycles et les formats métier. Les migrations 11→12→13 sont transactionnelles et les UUID de relation existants restent inchangés.
+
+Les calculs de besoins et de chargement sont purs. La recherche multiréférence s’exécute dans un worker annulable, reste bornée et expose explicitement un résultat incomplet. Les profils et preuves sont versionnés avec l’article ; les simulations temporaires ne créent pas de plans logistiques persistants.
 
 ## Médiathèque et sauvegardes
 
@@ -166,7 +178,6 @@ media/
 Le service métier orchestre les imports et les contrôles d’usage via les adaptateurs de données et de stockage. Le rendu ne manipule ni les fichiers ni la base. Compléter le modèle proposé par une table de contenus physiques distincte des versions documentaires, des références explicites aux versions citées, un inventaire des membres de lots et un journal de reprise. Les chemins gérés sont relatifs au catalogue. Les références externes restent séparées.
 
 Préparer la copie dans staging, vérifier son intégrité, réserver le contenu, finaliser le fichier puis valider les liens en transaction. En cas d’interruption entre stockage et base, rapprocher le journal et l’inventaire avant nettoyage. Conserver la corbeille comme état logique pour préserver les contenus partagés. Produire les sauvegardes hors de cette arborescence avec un adaptateur d’instantané propre au moteur et une suspension coordonnée des écritures de fichiers.
-
 
 ## Fenêtres article du prototype 0.2
 
