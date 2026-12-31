@@ -15,6 +15,7 @@ export function RichEditor({
   label,
   t,
   lang,
+  technical,
   note = false,
 }: {
   value: string;
@@ -22,6 +23,7 @@ export function RichEditor({
   label: string;
   t: Translate;
   lang: Language;
+  technical?: Measures["technical"];
   note?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -53,7 +55,36 @@ export function RichEditor({
       s.selectAllChildren(el);
       s.collapseToEnd();
     }
-    document.execCommand(name, false, arg);
+    // Chromium can leave the caret inside a non-editable token.
+    if (name === "insertHTML" && arg.includes("data-field=")) {
+      const range = s.getRangeAt(0);
+      const node = range.startContainer;
+      const token = (
+        node instanceof Element ? node : node.parentElement
+      )?.closest("[data-field]");
+      if (token && el.contains(token)) {
+        range.setStartAfter(token);
+        range.collapse(true);
+      }
+      const before = el.innerHTML;
+      if (
+        range.startContainer.childNodes[range.startOffset - 1] instanceof
+          HTMLElement &&
+        (range.startContainer.childNodes[range.startOffset - 1] as HTMLElement)
+          .dataset.field
+      )
+        arg = " " + arg;
+      document.execCommand(name, false, arg);
+      if (el.innerHTML === before) {
+        const fragment = range.createContextualFragment(arg);
+        const last = fragment.lastChild!;
+        range.deleteContents();
+        range.insertNode(fragment);
+        range.setStartAfter(last);
+        range.collapse(true);
+        onChange(el.innerHTML);
+      }
+    } else document.execCommand(name, false, arg);
     remember();
   }
   function tool(text: string, title: string, cmd: string, arg = "") {
@@ -102,7 +133,7 @@ export function RichEditor({
               if (key)
                 command(
                   "insertHTML",
-                  token(key as keyof Measures, mode === "optional", lang),
+                  token(key, mode === "optional", lang, technical),
                 );
             }}
           >
@@ -121,6 +152,11 @@ export function RichEditor({
                 {Object.entries(properties).map(([key, [fr, en]]) => (
                   <option key={key} value={key + ":" + mode}>
                     {t(fr, en)}
+                  </option>
+                ))}
+                {Object.entries(technical ?? {}).map(([id, f]) => (
+                  <option key={id} value={id + ":" + mode}>
+                    {lang === "en" ? f.english : f.label}
                   </option>
                 ))}
               </optgroup>

@@ -84,7 +84,7 @@ for (const v of [1, 2])
 for (const [name, sql] of [
   ["collision", "UPDATE article SET code='É' WHERE code='02'"],
   ["cycle", "UPDATE family SET parent_id=id"],
-  ["unsupported", "PRAGMA user_version=4"],
+  ["unsupported", "PRAGMA user_version=11"],
   [
     "broken link",
     "PRAGMA foreign_keys=OFF;UPDATE article SET family_id='absent'",
@@ -187,4 +187,279 @@ test("editable identity survives restart and reserves aliases", (t) => {
   );
   assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   db.close();
+});
+
+function schemaThree(t, impedance) {
+  const root = mkdtempSync(join(tmpdir(), "gear42-v3-"));
+  const repo = new SQLite(root),
+    service = new Service(repo);
+  t.after(() => {
+    repo.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const id = randomUUID(),
+    path = join(root, id, "catalog.sqlite"),
+    family = randomUUID(),
+    article = randomUUID();
+  mkdirSync(join(root, id, "media"), { recursive: true });
+  writeFileSync(join(root, id, "media", "proof"), "example");
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(
+      readFileSync(join(__dirname, "../docs/sql/catalog-v3.sql"), "utf8"),
+    );
+    db.exec(`BEGIN IMMEDIATE;
+      INSERT INTO catalog(singleton,name,locale,theme,next_ref) VALUES(1,'Legacy','en','light',2);
+      CREATE TEMP TABLE image_asset(id TEXT,hash TEXT);CREATE TEMP TABLE article_image(article_id TEXT,asset_id TEXT,source TEXT,credit TEXT,rights TEXT);
+      CREATE TEMP TABLE impedance_control(article_id TEXT,metadata TEXT);CREATE TEMP TABLE property_occurrence(id TEXT,property_id TEXT,article_id TEXT,position INTEGER);CREATE TEMP TABLE answer_row(occurrence_id TEXT,metadata TEXT);CREATE TEMP TABLE answer_cell(occurrence_id TEXT,property_id TEXT,role_id TEXT,id TEXT,payload TEXT);
+      CREATE TEMP VIEW impedance_source AS SELECT article_id,NULL unit_id,NULL input_text FROM article_measure WHERE 0;
+      CREATE TEMP VIEW article_impedance AS SELECT article_id,impedance_ohm FROM article_measure;`);
+    db.prepare("INSERT INTO family(id) VALUES(?)").run(family);
+    db.prepare("INSERT INTO family_label VALUES(?,'fr','Son')").run(family);
+    db.prepare(
+      "INSERT INTO article(id,internal_ref,code_key,name,family_id,kind) VALUES(?,1,'A','Test',?,'equipment')",
+    ).run(article, family);
+    db.prepare("INSERT INTO article_code VALUES('A',?,'A')").run(article);
+    db.prepare(
+      "INSERT INTO article_measure VALUES(?,?,12,250,424,264,NULL)",
+    ).run(article, impedance);
+    require("../dist/desktop/presentation-store").seedPresentation(db, article);
+    const [after] = require("../dist/desktop/identification").articles(db);
+    const changes = JSON.stringify({
+      version: 1,
+      events: [{ op: "create", after }],
+    });
+    db.prepare(
+      "INSERT INTO article_revision VALUES(?,1,?,'2026-01-01','local','create',NULL,0,'draft',?)",
+    ).run(article, randomUUID(), changes);
+    db.prepare("INSERT INTO code_history VALUES(?,1,'A','generated')").run(
+      article,
+    );
+    db.exec("COMMIT");
+    return { root, repo, service, id, path, after, changes };
+  } finally {
+    db.close();
+  }
+}
+
+for (const impedance of [8.125, 0, null])
+  test(
+    "disk migration from v3 keeps history and impedance " + impedance,
+    (t) => {
+      const { root, repo, service, id, path, after, changes } = schemaThree(
+        t,
+        impedance,
+      );
+      const original = readFileSync(path);
+      const catalog = service.open(id);
+      assert.deepEqual(catalog.articles[0], after);
+      assert.equal(catalog.locale, "en");
+      assert.equal(catalog.theme, "light");
+      assert.equal(repo.history(after.id).length, 1);
+      const db = new DatabaseSync(path, { readOnly: true });
+      try {
+        assert.equal(db.prepare("PRAGMA user_version").get().user_version, 10);
+        assert.equal(
+          db.prepare("SELECT changes FROM article_revision").get().changes,
+          changes,
+        );
+        assert.throws(
+          () => db.prepare("SELECT impedance_ohm FROM article_measure"),
+          /no such column/,
+        );
+        const identity = () =>
+          db
+            .prepare("SELECT occurrence_id,cell_id FROM article_impedance")
+            .get();
+        const initial = identity();
+        assert.equal(!!initial, impedance !== null);
+        const edited = service.update(after.id, { ...after, impedance: 16 })
+          .articles[0];
+        const current = identity();
+        if (initial) assert.deepEqual(current, initial);
+        assert.equal(edited.revision, 2);
+        const restored = service.update(after.id, {
+          ...edited,
+          restore: {
+            revision: 2,
+            fields: ["impedance"],
+            source: 1,
+            reason: "Test",
+          },
+        }).articles[0];
+        assert.equal(restored.impedance, impedance);
+        assert.equal(restored.revision, 3);
+        repo.close();
+        assert.deepEqual(service.open(id).articles[0], restored);
+        assert.deepEqual(identity(), initial);
+        const backups = readdirSync(root).filter((n) =>
+          n.startsWith(".migration-"),
+        );
+        assert.equal(backups.length, 1);
+        const backup = join(root, backups[0], "backup");
+        assert.deepEqual(
+          readFileSync(join(backup, "catalog.sqlite")),
+          original,
+        );
+        assert.equal(
+          readFileSync(join(backup, "media", "proof"), "utf8"),
+          "example",
+        );
+      } finally {
+        db.close();
+      }
+    },
+  );
+
+test("v3 rejects an unexpected structure before replacement", (t) => {
+  const { path, service, id } = schemaThree(t, 8);
+  const db = new DatabaseSync(path);
+  db.exec("DROP VIEW transport_measure");
+  db.close();
+  const original = readFileSync(path);
+  assert.throws(() => service.open(id));
+  assert.deepEqual(readFileSync(path), original);
+});
+
+for (const phase of ["before", "after"])
+  test("v3 recovers from failure " + phase + " replacement", (t) => {
+    const { path, service, id, after } = schemaThree(t, 8);
+    const original = readFileSync(path);
+    const fs = require("node:fs");
+    const key = phase === "before" ? "renameSync" : "writeFileSync";
+    const real = fs[key];
+    const failure = t.mock.method(fs, key, (...args) => {
+      if (
+        phase === "before" ? args[1] === path : args[0].endsWith("report.json")
+      )
+        throw Error("Injected failure");
+      return real(...args);
+    });
+    assert.throws(() => service.open(id), /Injected failure/);
+    failure.mock.restore();
+    assert.deepEqual(readFileSync(path), original);
+    assert.equal(fs.existsSync(path + ".pending"), false);
+    assert.deepEqual(service.open(id).articles[0], after);
+  });
+
+test("v3 refuses a busy catalog then preserves committed WAL updates", (t) => {
+  const { path, service, id } = schemaThree(t, 8);
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(
+      "PRAGMA journal_mode=WAL; UPDATE article_measure SET impedance_ohm=7.875; BEGIN IMMEDIATE; UPDATE article_measure SET impedance_ohm=5",
+    );
+    assert.throws(() => service.open(id), /busy|locked/i);
+    db.exec("ROLLBACK");
+  } finally {
+    db.close();
+  }
+  assert.equal(service.open(id).articles[0].impedance, 7.875);
+});
+
+for (const v of [4, 5, 6, 7, 8, 9])
+  test("v" + v + " upgrades without replacing technical identities", (t) => {
+    const { path, service, id, after, repo } = schemaThree(t, 8);
+    const db = new DatabaseSync(path);
+    db.function("new_uuid", () => randomUUID());
+    db.exec("BEGIN IMMEDIATE");
+    db.exec(
+      readFileSync(join(__dirname, "../docs/sql/migrate-v3-v4.sql"), "utf8"),
+    );
+    if (v >= 5) {
+      db.exec(
+        readFileSync(join(__dirname, "../docs/sql/migrate-v4-v5.sql"), "utf8"),
+      );
+      db.exec(
+        "INSERT INTO value_list VALUES('list','CON',1,0,0); INSERT INTO dictionary_label(list_id,locale,label,state) VALUES('list','fr','Connecteurs','current')",
+      );
+    }
+    if (v >= 6) {
+      db.exec(
+        readFileSync(join(__dirname, "../docs/sql/migrate-v5-v6.sql"), "utf8"),
+      );
+      require("../dist/desktop/unit-store").seedUnits(db);
+    }
+    if (v >= 7)
+      db.exec(
+        readFileSync(join(__dirname, "../docs/sql/migrate-v6-v7.sql"), "utf8"),
+      );
+    if (v >= 8)
+      db.exec(
+        readFileSync(join(__dirname, "../docs/sql/migrate-v7-v8.sql"), "utf8"),
+      );
+    if (v >= 9)
+      db.exec(
+        readFileSync(join(__dirname, "../docs/sql/migrate-v8-v9.sql"), "utf8"),
+      );
+    db.exec("PRAGMA user_version=" + v + "; COMMIT");
+    const original = db.prepare("SELECT * FROM article_impedance").get();
+    db.close();
+    const result = service.open(id);
+    assert.deepEqual(result.articles[0], after);
+    if (v >= 5)
+      assert.equal(
+        result.directory.dictionary.find((r) => r.id === "list").name,
+        "Connecteurs",
+      );
+    repo.close();
+    assert.deepEqual(service.open(id), result);
+    repo.close();
+    const saved = new DatabaseSync(path, { readOnly: true });
+    try {
+      assert.equal(saved.prepare("PRAGMA user_version").get().user_version, 10);
+      assert.deepEqual(
+        saved.prepare("SELECT * FROM article_impedance").get(),
+        original,
+      );
+    } finally {
+      saved.close();
+    }
+  });
+test("interrupted process after atomic replacement leaves a protected catalog and restorable backup", (t) => {
+  const { root, service, id, path, after } = schemaThree(t, 8);
+  const fs = require("node:fs");
+  const result = require("node:child_process").spawnSync(
+    process.execPath,
+    [
+      "-e",
+      `
+ const fs=require("node:fs");
+ const rename=fs.renameSync;
+ fs.renameSync=(from,to)=>{
+   rename(from,to);
+   if(to===process.argv[3])process.exit(42);
+ };
+ const {SQLite}=require(process.argv[4]);
+ new SQLite(process.argv[1]).open(process.argv[2]);
+ `,
+      root,
+      id,
+      path,
+      require.resolve("../dist/desktop/sqlite"),
+    ],
+    { timeout: 10000 },
+  );
+  assert.equal(result.status, 42, String(result.stderr));
+  const backup = join(readFileSync(path + ".pending", "utf8"), "backup");
+  assert.throws(() => service.open(id), /Interrupted migration/);
+  const source = new DatabaseSync(join(backup, "catalog.sqlite"), {
+    readOnly: true,
+  });
+  try {
+    assert.equal(
+      source.prepare("PRAGMA integrity_check").get().integrity_check,
+      "ok",
+    );
+    assert.deepEqual(source.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    source.close();
+  }
+  fs.renameSync(join(root, id), join(root, "interrupted"));
+  fs.cpSync(backup, join(root, id), { recursive: true });
+  assert.deepEqual(service.open(id).articles[0], after);
+  assert.equal(
+    readFileSync(join(root, id, "media", "proof"), "utf8"),
+    "example",
+  );
 });

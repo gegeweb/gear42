@@ -107,9 +107,12 @@ export function CatalogSearch({
     message("");
   };
   const dir = c.directory;
+  const queries = [...f.technical, { property: "", sum: false, criteria: [] }];
   const count = [
+    ...f.technical.map((q) => q.property),
     f.brand,
     f.kind,
+    f.quality,
     f.review,
     f.commercial,
     f.source,
@@ -125,6 +128,7 @@ export function CatalogSearch({
       | "brand"
       | "kind"
       | "commercial"
+      | "quality"
       | "review"
       | "source"
       | "keyword"
@@ -247,6 +251,200 @@ export function CatalogSearch({
       )}
       {expanded && (
         <div className="filter-grid">
+          {queries.map((q, index) => {
+            const prop = dir.dictionary.find((p) => p.id === q.property);
+            const update = ({ technical }: { technical: typeof q }) =>
+              patch({
+                technical: queries
+                  .map((v, i) => (i === index ? technical : v))
+                  .filter((v) => v.property),
+              });
+            return (
+              <React.Fragment key={index}>
+                <label>
+                  {index
+                    ? t("Et propriété", "And property")
+                    : t("Propriété technique", "Technical property")}
+                  <select
+                    value={q.property}
+                    onChange={(ev) => {
+                      const p = dir.dictionary.find(
+                        (p) => p.id === ev.target.value,
+                      );
+                      update({
+                        technical: {
+                          property: ev.target.value,
+                          sum: false,
+                          criteria: (p?.kind === "compound"
+                            ? p.policy.roles
+                            : [{ id: "" }]
+                          ).map((r) => ({ role: r.id, text: "" })),
+                        },
+                      });
+                    }}
+                  >
+                    <option value="">—</option>
+                    {dir.dictionary
+                      .filter((p) => p.category === "property" && !p.archived)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {(en && p.en) || p.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                {prop && (
+                  <>
+                    {prop.multiple && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={q.sum}
+                          onChange={(ev) =>
+                            update({
+                              technical: { ...q, sum: ev.target.checked },
+                            })
+                          }
+                        />
+                        {t("Somme sur un rôle", "Sum one role")}
+                      </label>
+                    )}
+                    {q.criteria.map((c) => {
+                      const role = prop.policy.roles.find(
+                          (r) => r.id === c.role,
+                        ),
+                        p =
+                          dir.dictionary.find((v) => v.id === role?.property) ??
+                          prop;
+                      const edit = (part: Partial<typeof c>) =>
+                        update({
+                          technical: {
+                            ...q,
+                            criteria: q.criteria.map((r) =>
+                              r === c ? { ...c, ...part } : r,
+                            ),
+                          },
+                        });
+                      return (
+                        <fieldset key={c.role}>
+                          <legend>{role?.name ?? prop.name}</legend>
+                          {p.kind === "choice" || p.kind === "boolean" ? (
+                            <select
+                              value={c.text}
+                              onChange={(ev) => edit({ text: ev.target.value })}
+                            >
+                              <option value="">—</option>
+                              {p.kind === "boolean" ? (
+                                <>
+                                  <option value="true">
+                                    {t("Oui", "Yes")}
+                                  </option>
+                                  <option value="false">
+                                    {t("Non", "No")}
+                                  </option>
+                                </>
+                              ) : (
+                                dir.dictionary
+                                  .filter(
+                                    (d) =>
+                                      d.category === "option" &&
+                                      d.list === p.list,
+                                  )
+                                  .map((d) => (
+                                    <option key={d.id} value={d.id}>
+                                      {d.name}
+                                    </option>
+                                  ))
+                              )}
+                            </select>
+                          ) : (
+                            <input
+                              placeholder={t("Valeur", "Value")}
+                              value={c.text}
+                              onChange={(ev) => edit({ text: ev.target.value })}
+                            />
+                          )}
+                          {["integer", "decimal"].includes(p.kind) && (
+                            <>
+                              {p.quantity && (
+                                <select
+                                  value={c.unit ?? ""}
+                                  onChange={(ev) =>
+                                    edit({ unit: ev.target.value })
+                                  }
+                                >
+                                  <option value="">
+                                    {t("Unité de référence", "Reference unit")}
+                                  </option>
+                                  {dir.units
+                                    .filter((u) => u.quantity === p.quantity)
+                                    .map((u) => (
+                                      <option key={u.id} value={u.id}>
+                                        {u.symbol}
+                                      </option>
+                                    ))}
+                                </select>
+                              )}
+                              {!q.sum && !c.margin && (
+                                <>
+                                  <select
+                                    value={c.mode ?? "nominal"}
+                                    onChange={(ev) =>
+                                      edit({
+                                        mode: ev.target.value as typeof c.mode,
+                                        end: "",
+                                      })
+                                    }
+                                  >
+                                    {[
+                                      "nominal",
+                                      "covers",
+                                      "inside",
+                                      "overlap",
+                                    ].map((m, i) => (
+                                      <option key={m} value={m}>
+                                        {t(
+                                          [
+                                            "Nominale",
+                                            "Couvre",
+                                            "Inclus",
+                                            "Intersection",
+                                          ][i],
+                                          m,
+                                        )}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {c.mode && c.mode !== "nominal" && (
+                                    <input
+                                      placeholder="Max"
+                                      value={c.end ?? ""}
+                                      onChange={(ev) =>
+                                        edit({ end: ev.target.value })
+                                      }
+                                    />
+                                  )}
+                                </>
+                              )}
+                              {(!c.mode || c.mode === "nominal") && (
+                                <input
+                                  placeholder={t("Marge ±", "Margin ±")}
+                                  value={c.margin ?? ""}
+                                  onChange={(ev) =>
+                                    edit({ margin: ev.target.value })
+                                  }
+                                />
+                              )}
+                            </>
+                          )}
+                        </fieldset>
+                      );
+                    })}
+                  </>
+                )}
+              </React.Fragment>
+            );
+          })}
           <label>
             {t("Famille", "Family")}
             <select value={family} onChange={(e) => choose(e.target.value)}>
@@ -264,6 +462,11 @@ export function CatalogSearch({
               r.id,
               r.name + (r.short ? " · " + r.short : ""),
             ]),
+          ])}
+          {select(t("À traiter", "To do"), "quality", [
+            ["photo", t("Sans image", "Without image")],
+            ["enrich", t("À enrichir", "Needs enrichment")],
+            ["review", t("À vérifier", "Pending review")],
           ])}
           {select(t("Nature", "Item type"), "kind", indexed(kinds))}
           {select(

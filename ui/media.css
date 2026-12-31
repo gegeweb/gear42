@@ -171,3 +171,28 @@
 .media-card[draggable="true"] {
   cursor: grab;
 }
+.sheet .photo-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.photo-editor img {
+  width: 140px;
+  height: 104px;
+  object-fit: contain;
+}
+.photo-editor label {
+  display: grid;
+  gap: 4px;
+}
+.sheet header img.main-image {
+  height: 65px;
+  object-fit: contain;
+}

@@ -1,3 +1,9 @@
+import { guardDerivedLocks, assess } from "./calculations";
+import { readRules, readFacts, storeRule } from "./rule-store";
+import { effectiveSnapshot } from "./nomenclature";
+import { isDeepStrictEqual } from "node:util";
+import { readUnits, addUnit } from "./unit-store";
+import { readDictionary, writeDictionary } from "./dictionary-store";
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync as DB } from "node:sqlite";
 import { articles, record } from "./identification";
@@ -18,6 +24,13 @@ export function directory(db: DB): Directory {
       .all()
       .map((row) => ({ ...blank(), ...row }) as Entry);
   return {
+    rules: readRules(db),
+    facts: readFacts(db),
+    evidence: db
+      .prepare("SELECT * FROM evidence_version ORDER BY id,version")
+      .all() as unknown as Directory["evidence"],
+    units: readUnits(db),
+    dictionary: readDictionary(db),
     family: read(
       `SELECT f.id,x.label name,coalesce(y.label,'') en,coalesce(f.parent_id,'') parent,coalesce(f.short_code,'') short,f.position FROM family f JOIN family_label x ON x.family_id=f.id AND x.locale='fr' LEFT JOIN family_label y ON y.family_id=f.id AND y.locale='en' ORDER BY f.position,x.label,f.id`,
     ),
@@ -46,8 +59,125 @@ export function editDirectory(db: DB, edit: Edit) {
   try {
     const dir = directory(db),
       section = edit.section;
-    if (!sections.includes(section) || token(db, dir) !== edit.token)
-      throw Error("Stale directory");
+    if (token(db, dir) !== edit.token) throw Error("Stale directory");
+    if (edit.section === "rule") {
+      if (!edit.confirmed || !dir.family.some((f) => f.id === edit.family))
+        throw Error("Unconfirmed rule");
+      const ids = branch(dir.family, edit.family);
+      const affectedItems = articles(db).filter((a) => ids.has(a.family_id));
+      storeRule(db, dir, edit.property, edit.rule, { family: edit.family });
+      const next = directory(db),
+        batch = randomUUID();
+      for (const a of affectedItems) {
+        const snapshot = (d: Directory) =>
+          effectiveSnapshot(
+            assess(
+              d,
+              a,
+              a.family_id,
+              a.answers ?? [],
+              {},
+              a.impedanceMeta,
+            ).rows.filter((r) => r.property.id === edit.property),
+          );
+        const before = snapshot(dir),
+          after = snapshot(next);
+        if (isDeepStrictEqual(before, after)) continue;
+        const significant =
+          before[0]?.state !== after[0]?.state ||
+          before[0]?.values.requirement !== after[0]?.values.requirement ||
+          !isDeepStrictEqual(before[0]?.issues, after[0]?.issues);
+        db.prepare(
+          "UPDATE article SET revision=revision+1,review_status=CASE WHEN ? AND review_status='validated' THEN 'pending_review' ELSE review_status END WHERE id=?",
+        ).run(+significant, a.id);
+        record(
+          db,
+          articles(db, a.id)[0],
+          batch,
+          "shared",
+          a,
+          { section: "rule", family: edit.family, before, after },
+          false,
+          {
+            significant,
+            traces: assess(
+              next,
+              a,
+              a.family_id,
+              a.answers ?? [],
+              {},
+              a.impedanceMeta,
+            ).traces,
+          },
+        );
+      }
+      db.exec("COMMIT");
+      return;
+    }
+    if (edit.section === "unit") {
+      addUnit(db, edit, dir.units);
+      db.exec("COMMIT");
+      return;
+    }
+    if (edit.section === "dictionary") {
+      writeDictionary(db, edit, dir);
+      if (edit.entry.id) {
+        const next = directory(db),
+          batch = randomUUID(),
+          id = edit.entry.id;
+        const old = dir.dictionary.find((p) => p.id === id)!,
+          updated = next.dictionary.find((p) => p.id === id)!;
+        for (const a of articles(db)) {
+          const calc = (d: Directory) =>
+            assess(d, a, a.family_id, a.answers ?? [], {}, a.impedanceMeta);
+          const before = calc(dir),
+            after = calc(next);
+          guardDerivedLocks(
+            a.answers ?? [],
+            a.answers ?? [],
+            before.traces,
+            after.traces,
+          );
+          const used =
+            before.rows.some((r) => r.property.id === id) ||
+            a.answers?.some((r) =>
+              r.cells.some((c) => c.property === id || c.text === id),
+            );
+          if (!used && isDeepStrictEqual(before.traces, after.traces)) continue;
+          if (isDeepStrictEqual(old, updated)) continue;
+          const significant =
+            !isDeepStrictEqual(before.traces, after.traces) ||
+            !isDeepStrictEqual(
+              effectiveSnapshot(before.rows),
+              effectiveSnapshot(after.rows),
+            ) ||
+            old.merged !== updated.merged ||
+            old.archived !== updated.archived;
+          db.prepare(
+            "UPDATE article SET revision=revision+1,review_status=CASE WHEN ? AND review_status='validated' THEN 'pending_review' ELSE review_status END WHERE id=?",
+          ).run(+significant, a.id);
+          record(
+            db,
+            articles(db, a.id)[0],
+            batch,
+            "shared",
+            a,
+            { section, old, after: updated },
+            false,
+            { significant, traces: after.traces },
+          );
+        }
+      }
+      db.exec("COMMIT");
+      return;
+    }
+    if (
+      section === "rule" ||
+      section === "unit" ||
+      section === "dictionary" ||
+      !sections.includes(section)
+    )
+      throw Error("Invalid section");
     const e = { ...edit.entry };
     const old = dir[section].find((r) => r.id === e.id);
     if ((e.id && !old) || (edit.remove && !old)) throw Error("Unknown entry");
@@ -63,6 +193,11 @@ export function editDirectory(db: DB, edit: Edit) {
       en = e.en.trim().normalize("NFC");
     if (!name) throw Error("Missing name");
     if (edit.remove) {
+      if (
+        section === "family" &&
+        dir.dictionary.some((d) => d.policy.formula?.variants?.[id])
+      )
+        throw Error("Family variant in use");
       if (section === "mask" || old?.system || before.length)
         throw Error("Protected entry");
       if (section === "family")

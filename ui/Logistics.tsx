@@ -17,6 +17,7 @@ export function Logistics({
   update,
   editing,
   t,
+  weightLabel,
   weight,
   weigh,
   speaker,
@@ -36,6 +37,7 @@ export function Logistics({
   update: (d: Identity) => void;
   editing: boolean;
   t: Translate;
+  weightLabel: string;
   weight: string;
   weigh: (s: string) => void;
   speaker: boolean;
@@ -157,7 +159,7 @@ export function Logistics({
     </label>
   );
   const gross = t("Poids brut", "Gross weight"),
-    net = box ? t("Poids à vide", "Tare weight") : t("Poids net", "Net weight"),
+    net = weightLabel,
     val = t("Valeur unitaire", "Unit value");
   const [plan, showPlan] = React.useState(false);
   const calc = packages.length > 0 && speaker && !box && !digital && !split;
@@ -246,6 +248,7 @@ export function Logistics({
                 <label>
                   {net} · kg
                   <input
+                    id="net-weight"
                     aria-label={net + " (kg)"}
                     inputMode="decimal"
                     value={weight}

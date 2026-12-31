@@ -1,11 +1,9 @@
 import type { DemoState, WindowState } from "../desktop/service";
 import { demoStore as identities } from "./identity";
-import { demoStore as technical } from "./technicalDemo";
 import { demoStore as relations } from "./relations";
 import { mediaStore } from "./media";
 const stores: Record<string, Map<string, unknown>> = {
   identities,
-  technical,
   relations,
   mediaStore,
 };

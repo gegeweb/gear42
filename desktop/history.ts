@@ -6,6 +6,7 @@ export type Physical = {
 };
 export type Saved = Item & { identification: Identification; revision: number };
 export const labels = {
+  image: ["Image principale", "Main image"],
   name: ["Désignation et traduction", "Name and translation"],
   code: ["Code article", "Item code"],
   brand: ["Marque et SKU", "Brand and SKU"],
@@ -16,6 +17,8 @@ export const labels = {
   refs: ["Références externes", "External references"],
   symbols: ["Codes-barres et QR", "Barcodes and QR"],
   commercial: ["Statut fabricant", "Manufacturer status"],
+  impedanceMeta: ["Provenance de l’impédance", "Impedance provenance"],
+  answers: ["Valeurs techniques", "Technical values"],
   impedance: ["Impédance", "Impedance"],
   net_kg: ["Poids net", "Net weight"],
   physical: ["Dimensions et répartition", "Dimensions and distribution"],
@@ -32,12 +35,16 @@ export const fields = Object.keys(labels) as Field[];
 export const restorable = (key: Field) =>
   !["review", "archived", "shared"].includes(key);
 export type Restore = {
+  targets?: string[];
+  token?: string;
   revision: number;
   source: number;
   fields: Field[];
   reason: string;
 };
 export type Revision = {
+  enrichment?: import("./excerpt").Decision[];
+  traces?: ReturnType<typeof import("./calculations").assess>["traces"];
   revision: number;
   date: string;
   actor: string;
@@ -54,6 +61,8 @@ export function value(a: Item, key: Field): unknown {
   const d = a.identification!,
     p = a.presentation;
   switch (key) {
+    case "image":
+      return a.image ?? null;
     case "name":
       return { name: a.name, translation: d.translation };
     case "brand":
@@ -67,6 +76,10 @@ export function value(a: Item, key: Field): unknown {
       };
     case "classification":
       return { family: d.family, secondary: d.secondary };
+    case "impedanceMeta":
+      return a.impedanceMeta ?? null;
+    case "answers":
+      return a.answers ?? [];
     case "physical":
     case "impedance":
     case "net_kg":
@@ -93,6 +106,9 @@ export function combine(current: Saved, source: Saved, keys: Field[]) {
     s = source.identification;
   for (const key of keys) {
     switch (key) {
+      case "image":
+        out.image = source.image ?? null;
+        break;
       case "name":
         out.name = source.name;
         d.translation = s.translation;
@@ -104,10 +120,19 @@ export function combine(current: Saved, source: Saved, keys: Field[]) {
       case "code":
         out.code = d.code = s.code;
         break;
+      case "impedanceMeta":
+        out.impedanceMeta = source.impedanceMeta;
+        break;
+      case "answers":
+        out.answers = structuredClone(source.answers ?? []);
+        break;
       case "physical":
         out.physical = source.physical;
         break;
       case "impedance":
+        out.impedanceInput = source.impedanceInput;
+        out.impedance = source.impedance;
+        break;
       case "net_kg":
         out[key] = source[key];
         break;
@@ -155,4 +180,59 @@ export function mergeSession(
     result[store] = Array.from(current);
   }
   return result;
+}
+
+// An empty selection means the whole field. A cell follows its row across moves.
+export function selectedAnswers(current: Item, source: Item, ids: string[]) {
+  const prior = source.answers ?? [],
+    next = structuredClone(current.answers ?? []);
+  if (!ids.length) return structuredClone(prior);
+  const pending = new Set(ids);
+  for (const row of prior) {
+    const index = next.findIndex((a) => a.id === row.id);
+    if (pending.delete(row.id)) {
+      if (index < 0) next.push(structuredClone(row));
+      else next[index] = structuredClone(row);
+      continue;
+    }
+    for (const cell of row.cells)
+      if (pending.delete(cell.id)) {
+        const target = next[index],
+          i = target?.cells.findIndex(
+            (c) =>
+              c.id === cell.id &&
+              c.role === cell.role &&
+              c.property === cell.property,
+          );
+        if (!target || i < 0) throw Error("Missing historical cell");
+        target.cells[i] = structuredClone(cell);
+      }
+  }
+  if (pending.size) throw Error("Unknown historical selection");
+  return next;
+}
+export function checkRestoreLocks(current: Saved, next: Saved, keys: Field[]) {
+  if (keys.includes("answers")) {
+    for (const a of current.answers ?? []) {
+      const row = next.answers?.find((b) => b.id === a.id);
+      if (
+        (a.meta?.locked && !equal(a, row)) ||
+        a.cells.some(
+          (c) =>
+            c.meta?.locked &&
+            !equal(
+              c,
+              row?.cells.find((x) => x.id === c.id),
+            ),
+        )
+      )
+        throw Error("Locked restoration");
+    }
+  }
+  if (
+    current.impedanceMeta?.locked &&
+    (!equal(current.impedanceMeta, next.impedanceMeta) ||
+      !equal(current.impedanceInput, next.impedanceInput))
+  )
+    throw Error("Locked restoration");
 }

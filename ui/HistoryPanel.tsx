@@ -1,6 +1,20 @@
+import { actionName } from "./Excerpt";
+import { checkRestoreLocks } from "../desktop/history";
+import { publicValues } from "../desktop/public-values";
+import { editorial, output } from "./editorial";
+import { fieldIds } from "../desktop/presentation";
+import { technicalMessages } from "./Nomenclature";
+import { assess, completion } from "../desktop/calculations";
+import {
+  renderRow,
+  checkAnswers,
+  checkRestoredAnswers,
+} from "../desktop/answers";
 import React, { useEffect, useRef, useState } from "react";
 import {
   differences,
+  selectedAnswers,
+  combine,
   equal,
   fields,
   labels,
@@ -30,7 +44,7 @@ export function HistoryPanel({
   draft?: Saved;
   tab: string;
   close: () => void;
-  merge: (keys: Field[]) => void;
+  merge: (keys: Field[], targets: string[]) => void;
   editing: boolean;
 }) {
   const en = catalog.locale === "en",
@@ -39,6 +53,7 @@ export function HistoryPanel({
   const [rows, setRows] = useState<Revision[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [targets, pickTargets] = useState<string[]>([]);
   const [from, setFrom] = useState(0),
     [to, setTo] = useState(0),
     [selected, select] = useState<Field[]>([]),
@@ -47,8 +62,9 @@ export function HistoryPanel({
   const groups: Record<string, Field[]> = {
     description: ["short", "detail", "uses", "note"],
     logistics: ["physical", "net_kg", "kind"],
-    technical: ["impedance"],
+    technical: ["impedance", "impedanceMeta", "answers"],
     identity: [
+      "image",
       "code",
       "name",
       "brand",
@@ -107,6 +123,7 @@ export function HistoryPanel({
   const visible = rows.filter(
     (r) =>
       (!scope ||
+        (scope === "technical" && r.enrichment?.length) ||
         r.fields.some((k) => groups[scope]?.includes(k) || scope === k)) &&
       [
         r.date,
@@ -114,8 +131,29 @@ export function HistoryPanel({
         r.origin,
         origin(r),
         r.reason,
+        ...(r.enrichment ?? []).map((d) =>
+          [d.source, d.name, d.line, d.reason, actionName(d.action, en)].join(
+            " ",
+          ),
+        ),
         r.batch,
         ...r.fields.map(label),
+        ...(r.after.answers?.flatMap((a) => {
+          const p = catalog.directory.dictionary.find(
+            (d) => d.id === a.property,
+          );
+          return [
+            p?.name,
+            p?.en,
+            a.id,
+            ...a.cells.flatMap((c) => [
+              c.id,
+              c.text,
+              c.role,
+              p?.policy.roles.find((x) => x.id === c.role)?.name,
+            ]),
+          ];
+        }) ?? []),
       ]
         .join(" ")
         .toLowerCase()
@@ -124,10 +162,43 @@ export function HistoryPanel({
   function display(a: Saved, k: Field) {
     const v = value(a, k);
     if (v === undefined) return t("Non consigné", "Not recorded");
+    if (k === "image")
+      return a.image
+        ? [a.image.source, a.image.credit, a.image.rights, a.image.hash].join(
+            " · ",
+          )
+        : "—";
     if (k === "review") return reviews[a.identification.review][+en];
     if (k === "archived") return v ? t("Oui", "Yes") : t("Non", "No");
     if (v === null || v === "" || (Array.isArray(v) && !v.length)) return "—";
     if (typeof v !== "object") return String(v);
+    if (k === "answers")
+      return (a.answers ?? [])
+        .map((row) => {
+          const p = catalog.directory.dictionary.find(
+            (d) => d.id === row.property,
+          );
+          return (
+            ((en && p?.en) || p?.name || row.property) +
+            " · " +
+            row.id.slice(0, 8) +
+            "\n" +
+            row.cells
+              .map((c) => {
+                const role = p?.policy.roles.find((r) => r.id === c.role);
+                return (
+                  (role ? ((en && role.en) || role.name) + " · " : "") +
+                  ((en && c.en) || c.text || "—") +
+                  " " +
+                  (catalog.directory.units.find((u) => u.id === c.unit)
+                    ?.symbol ?? "") +
+                  (c.meta?.locked ? " 🔒" : "")
+                );
+              })
+              .join(" / ")
+          );
+        })
+        .join("\n");
     if (k === "short" || k === "detail") {
       const p = a.presentation[k];
       const text = (x: typeof p.fr) =>
@@ -163,10 +234,107 @@ export function HistoryPanel({
         )
       : [];
   const canRestore = !editing && from < to && to === current.revision;
+  function preview() {
+    if (!source || draft || !selected.length) return null;
+    try {
+      const next = combine(current, source.after, selected);
+      if (selected.includes("answers"))
+        next.answers = selectedAnswers(current, source.after, targets);
+      const dir = catalog.directory;
+      const { rows, retained, traces } = assess(
+        dir,
+        next,
+        next.identification.family,
+        next.answers ?? [],
+        {},
+        next.impedanceMeta,
+      );
+      checkRestoreLocks(current, next, selected);
+      if (selected.includes("answers")) {
+        const { errors } = checkAnswers(
+          dir,
+          next.identification.family,
+          rows,
+          next.answers ?? [],
+          current.answers ?? [],
+          retained,
+        );
+        checkRestoredAnswers(current.answers, next.answers ?? [], rows, errors);
+      }
+      const values = {
+        technical: publicValues(dir, rows, retained),
+        impedance: next.impedance,
+        net_kg: next.net_kg,
+      };
+      const copy = editorial(next);
+      const missing = (["fr", "en"] as const).flatMap((lang) =>
+        output(copy, lang, values, t, true).missing.map(
+          (name) => lang.toUpperCase() + " · " + name,
+        ),
+      );
+      return (
+        <details open>
+          <summary>{t("Après reprise", "After restoration")}</summary>
+          <p>
+            {t("Obligatoires", "Required")} {completion(rows, "required")} ·{" "}
+            {t("Attendus", "Expected")} {completion(rows, "expected")}
+          </p>
+          {selected.includes("answers") &&
+            current.identification.review === 2 && (
+              <p>
+                {t(
+                  "La modification technique impose une nouvelle vérification.",
+                  "Technical changes require review.",
+                )}
+              </p>
+            )}
+          {missing.length > 0 && (
+            <p>
+              {t("Références manquantes", "Missing references")} ·{" "}
+              {missing.join(", ")}
+            </p>
+          )}
+          {rows
+            .filter(
+              (r) =>
+                r.values.kpi ||
+                r.issues.length ||
+                traces[r.property.id] ||
+                (selected.includes("answers") && r.count),
+            )
+            .map((r) => (
+              <div key={r.property.id}>
+                {r.values.kpi ? "★ " : ""}
+                {r.property.name} ·{" "}
+                {r.property.id === fieldIds.impedance
+                  ? (next.impedance ?? "—") + " Ω"
+                  : r.property.id === fieldIds.net_kg
+                    ? (next.net_kg ?? "—") + " kg"
+                    : retained
+                        .filter((a) => a.property === r.property.id)
+                        .map((a) => renderRow(dir, a, en, r.values.unit))
+                        .join(", ") || "—"}{" "}
+                {r.issues.map((i) => technicalMessages(t)[i] ?? i).join(", ")}{" "}
+                {traces[r.property.id]?.error}
+              </div>
+            ))}
+        </details>
+      );
+    } catch (e) {
+      return (
+        <p role="alert">
+          {e instanceof Error && e.message.includes("Locked")
+            ? t("Valeur verrouillée", "Locked value")
+            : t("Reprise incompatible", "Incompatible restoration")}
+        </p>
+      );
+    }
+  }
+  const impact = preview();
   async function apply() {
     if (!selected.length || busy) return;
     if (conflict) {
-      merge(selected);
+      merge(selected, targets);
       close();
       return;
     }
@@ -177,6 +345,8 @@ export function HistoryPanel({
         revision: current.revision,
         source: from,
         fields: selected,
+        token: catalog.token,
+        targets: selected.includes("answers") ? targets : [],
         reason: reason.trim(),
       });
       close();
@@ -271,6 +441,7 @@ export function HistoryPanel({
                 onClick={() => {
                   setFrom(r.revision);
                   select([]);
+                  pickTargets([]);
                 }}
               >
                 <b>
@@ -279,6 +450,9 @@ export function HistoryPanel({
                 · {new Date(r.date).toLocaleString(catalog.locale)} · {r.actor}{" "}
                 {r.significant ? "◆" : ""}
                 <small>
+                  {r.enrichment?.length
+                    ? t("Enrichissement · ", "Enrichment · ")
+                    : ""}
                   {r.fields.map(label).join(" · ")} {r.reason}{" "}
                   {r.sources.map((n) => " ← R" + n)}
                 </small>
@@ -294,6 +468,7 @@ export function HistoryPanel({
                   onChange={(e) => {
                     (i ? setTo : setFrom)(+e.target.value);
                     select([]);
+                    pickTargets([]);
                   }}
                 >
                   {rows.map((r) => (
@@ -312,6 +487,26 @@ export function HistoryPanel({
           <small>
             {t("Lot", "Batch")} · {source.batch} {source.reason}
           </small>
+          {[...new Set([source, target])].map((r) =>
+            r.enrichment?.map((d) => (
+              <p key={r.revision + d.id}>
+                <strong>
+                  R{r.revision} · {d.name} · {actionName(d.action, en)}
+                </strong>{" "}
+                {d.previous || "—"} → {d.value}
+                <br />
+                {d.source} · {d.position} · {d.date.slice(0, 10)} · {d.method} ·{" "}
+                {d.confidence}/3 · <q>{d.line}</q> {d.reason}
+                {d.alternatives?.map((e, i) => (
+                  <span key={i}>
+                    <br />
+                    {t("Autre annonce", "Other claim")} · {e.source} ·{" "}
+                    {e.position} · <q>{e.line}</q>
+                  </span>
+                ))}
+              </p>
+            )),
+          )}
           {editing && !conflict && (
             <p>
               {t(
@@ -368,6 +563,84 @@ export function HistoryPanel({
                         )}
                         {label(k)}
                       </label>
+                      {k === "answers" && pick && selected.includes(k) && (
+                        <details open>
+                          <summary>
+                            {t(
+                              "Tout si aucune sélection",
+                              "All if none selected",
+                            )}
+                          </summary>
+                          {(draft ?? source.after).answers?.map((row) => {
+                            const live = current.answers?.find(
+                              (a) => a.id === row.id,
+                            );
+                            const p = catalog.directory.dictionary.find(
+                              (d) => d.id === row.property,
+                            );
+                            function box(id: string, title: string) {
+                              return (
+                                <label key={id}>
+                                  <input
+                                    type="checkbox"
+                                    checked={targets.includes(id)}
+                                    disabled={
+                                      id !== row.id && targets.includes(row.id)
+                                    }
+                                    onChange={(ev) =>
+                                      pickTargets(
+                                        ev.target.checked
+                                          ? [
+                                              ...targets.filter(
+                                                (v) =>
+                                                  id !== row.id ||
+                                                  !row.cells.some(
+                                                    (c) => c.id === v,
+                                                  ),
+                                              ),
+                                              id,
+                                            ]
+                                          : targets.filter((v) => v !== id),
+                                      )
+                                    }
+                                  />
+                                  {title}
+                                </label>
+                              );
+                            }
+                            return (
+                              <div key={row.id}>
+                                {box(
+                                  row.id,
+                                  (p?.name ?? row.property) +
+                                    " · " +
+                                    row.id.slice(0, 8),
+                                )}
+                                {row.cells.map((c) => {
+                                  const now = live?.cells.find(
+                                    (v) => v.id === c.id,
+                                  );
+                                  return (
+                                    now &&
+                                    !equal(c, now) &&
+                                    box(
+                                      c.id,
+                                      (p?.policy.roles.find(
+                                        (r) => r.id === c.role,
+                                      )?.name ??
+                                        ((en && p?.en) || p?.name)) +
+                                        " · " +
+                                        c.text +
+                                        " → " +
+                                        now.text,
+                                    )
+                                  );
+                                })}
+                              </div>
+                            );
+                          })}
+                        </details>
+                      )}
                       {interventions.length > 0 && (
                         <details>
                           <summary>
@@ -426,6 +699,36 @@ export function HistoryPanel({
                 )}
             </p>
           )}
+          {[source, target].map(
+            (entry, index) =>
+              entry?.traces &&
+              Object.keys(entry.traces).length > 0 && (
+                <details key={index}>
+                  <summary>
+                    R{entry.revision} ·{" "}
+                    {t("Calculs et entrées", "Calculations and inputs")}
+                  </summary>
+                  {Object.entries(entry.traces).map(([id, tr]) => (
+                    <div key={id}>
+                      {catalog.directory.dictionary.find(
+                        (d) => d.id === (tr.automatic?.cells[0].property ?? id),
+                      )?.name ?? id}{" "}
+                      · v{tr.formula.version} ·{" "}
+                      {tr.automatic?.cells[0].text ?? tr.error}
+                      {tr.references?.map((ref, i) => (
+                        <small key={i}>
+                          R{ref.revision} · {ref.id.slice(0, 8)}{" "}
+                        </small>
+                      ))}
+                      <pre>
+                        {JSON.stringify(JSON.parse(tr.baseline), null, 2)}
+                      </pre>
+                    </div>
+                  ))}
+                </details>
+              ),
+          )}
+          {impact}
           {(canRestore || conflict) && (
             <div className="audit-bar">
               {!conflict && (
@@ -439,7 +742,10 @@ export function HistoryPanel({
               <button
                 className="primary"
                 disabled={
-                  busy || !selected.length || (!draft && !reason.trim())
+                  busy ||
+                  impact?.type === "p" ||
+                  !selected.length ||
+                  (!draft && !reason.trim())
                 }
                 onClick={apply}
               >

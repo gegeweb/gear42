@@ -1,3 +1,5 @@
+import {FamilyRules} from "./Nomenclature";
+import {Dictionary} from "./Dictionary";
 import React, { useState } from "react";
 import type { Snapshot } from "../desktop/service";
 import {
@@ -29,6 +31,8 @@ export function Registry({
     source: t("Sources externes", "External sources"),
     mask: t("Codes articles", "Item codes"),
   };
+  const [dictionary, showDictionary]=useState(false);
+  const [rules,showRules]=useState(false);
   const [section, choose] = useState<Section>("family"),
     [entry, set] = useState(blank),
     [query, search] = useState(""),
@@ -148,8 +152,9 @@ export function Registry({
           <button
             key={s}
             disabled={busy}
-            aria-pressed={section === s}
+            aria-pressed={!rules && !dictionary && section === s}
             onClick={() => {
+              showRules(false);showDictionary(false);
               choose(s);
               search("");
               load(s === "mask" ? dir.mask[0] : blank());
@@ -158,8 +163,10 @@ export function Registry({
             {titles[s]}
           </button>
         ))}
+        <button disabled={busy} aria-pressed={dictionary} onClick={()=>{showRules(false);showDictionary(true)}}>{t("Dictionnaire","Dictionary")}</button>
+        <button disabled={busy} aria-pressed={rules} onClick={()=>{showDictionary(false);showRules(true)}}>{t("Nomenclature","Property rules")}</button>
       </div>
-      <div className="registry-body">
+      {rules?<FamilyRules c={c} saved={saved}/>:dictionary?<Dictionary catalog={c} saved={saved}/>:<div className="registry-body">
         {!mask && (
           <div className="registry-list">
             <input
@@ -354,7 +361,7 @@ export function Registry({
           </div>
           <small role="status">{message}</small>
         </fieldset>
-      </div>
+      </div>}
     </div>
   );
 }

@@ -15,6 +15,7 @@ function without<T>(rows: T[], index: number) {
   return rows.filter((_, i) => i !== index);
 }
 export function Identification({
+  preview,
   directory,
   markGenerated,
   d,
@@ -24,6 +25,7 @@ export function Identification({
   t,
   review,
 }: {
+  preview?: React.ReactNode;
   directory: Directory;
   markGenerated: (v: boolean) => void;
   d: Identity;
@@ -355,6 +357,7 @@ export function Identification({
           </select>
         </label>
       </div>
+      {preview}
       <details>
         <summary>
           {t("Classement et mots-clés", "Classification and keywords")}{" "}
@@ -375,7 +378,7 @@ export function Identification({
         )}
       </details>
       <details>
-        <summary>
+        <summary id="review-status">
           {t("Statuts et archivage", "Status and archiving")}{" "}
           <small>
             {d.archived

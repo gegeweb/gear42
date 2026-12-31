@@ -6,6 +6,7 @@ import { Registry } from "./Registry";
 import { receive } from "./session";
 import { identity, designation, displayTitle, reviews } from "./identity";
 import { ArticleDialog } from "./ArticleDialog";
+import { CatalogCSV } from "./CatalogCSV";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Bridge, Catalog, Snapshot, Theme } from "../desktop/service";
@@ -103,7 +104,7 @@ function App() {
   }
   function openArticle(articleId: string) {
     select(articleId);
-    void api.showArticle(articleId);
+    void api.showArticle(articleId, criteria.quality === "enrich");
   }
 
   useEffect(() => {
@@ -228,6 +229,9 @@ function App() {
             </button>
             <button onClick={() => modal("registry")}>
               {t("Référentiels", "Directories")}
+            </button>
+            <button onClick={() => modal("csv")}>
+              {t("Échanges CSV", "CSV exchange")}
             </button>
             <button aria-pressed={left} onClick={() => L(!left)}>
               {t("Familles", "Families")}
@@ -360,7 +364,25 @@ function App() {
                     }}
                     onDoubleClick={() => openArticle(a.id)}
                   >
-                    <small>{identity(c, a).code}</small>
+                    {a.image && c.thumbnails?.[a.image.id] ? (
+                      <img
+                        width="46"
+                        height="42"
+                        style={{
+                          objectFit: "contain",
+                          float: "left",
+                          marginRight: 10,
+                        }}
+                        alt=""
+                        src={c.thumbnails[a.image.id]}
+                      />
+                    ) : null}
+                    <small>
+                      {identity(c, a).code}
+                      {a.image && !c.thumbnails?.[a.image.id]
+                        ? t(" · Image indisponible", " · Image unavailable")
+                        : ""}
+                    </small>
                     {displayTitle(identity(c, a), designation(a), en)}
                     {provenance.has(a.id) && (
                       <small className="match-info">
@@ -443,6 +465,15 @@ function App() {
           />
         </Dialog>
       )}
+      {mode === "csv" && c && (
+        <Dialog close={() => modal("")}>
+          <CatalogCSV
+            catalog={c}
+            close={() => modal("")}
+            saved={(next) => set(next)}
+          />
+        </Dialog>
+      )}
       {mode === "new" && (
         <Dialog close={() => modal("")}>
           <h2>{t("Nouveau catalogue", "New catalog")}</h2>
@@ -453,7 +484,7 @@ function App() {
         <Dialog close={() => show(false)}>
           {logo}
           <h2>Gear42 — Don't PIMic!</h2>
-          <p>0.2.0 · Gérald Niel · GPL-3.0-or-later</p>
+          <p>0.3.0 · Gérald Niel · GPL-3.0-or-later</p>
         </Dialog>
       )}
     </main>
@@ -486,16 +517,19 @@ function Dialog({
   );
 }
 function ArticleWindow() {
+  const [enrich, jump] = useState(0);
   const [catalog, set] = useState<Snapshot>(),
     [id, select] = useState("");
   useEffect(() => {
     api.onState((state) => {
       receive(state);
+      if (state.enrich) jump((n) => n + 1);
       set(state.catalog);
     });
     api.current().then((state) => {
       receive(state);
       select(state.article!);
+      if (state.enrich) jump((n) => n + 1);
       set(state.catalog);
     });
   }, []);
@@ -507,6 +541,7 @@ function ArticleWindow() {
     <main className={catalog?.theme ?? "dark"}>
       {catalog && item && (
         <ArticleDialog
+          enrich={enrich}
           catalog={catalog}
           item={item}
           close={() => window.close()}

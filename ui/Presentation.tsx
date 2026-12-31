@@ -75,6 +75,7 @@ export function Presentation(
   props: Props & {
     setLang: (l: Language) => void;
     update: (d: Editorial) => void;
+    illustration?: React.ReactNode;
     eligible: boolean;
     library: Usage[];
   },
@@ -225,7 +226,10 @@ export function Presentation(
             )}
           </h3>
           {!(strict && report.fallback.length > 0) && (
-            <Reading {...props} publish />
+            <>
+              {props.illustration}
+              <Reading {...props} publish />
+            </>
           )}
         </div>
       ) : (
@@ -269,6 +273,7 @@ export function Presentation(
           </div>
           <RichEditor
             key={lang}
+            technical={values.technical}
             value={d.detail[lang]}
             label={detail}
             lang={lang}

@@ -1,8 +1,25 @@
+import { ProductPDF } from "./ProductPDF";
+import { InternalPDF } from "./InternalPDF";
+import { publicValues } from "../desktop/public-values";
+import { assess } from "../desktop/calculations";
+import { ArticleRules, Preview } from "./Nomenclature";
+import { needsRuleReview, type Rule } from "../desktop/nomenclature";
+import { formatMeasure, evaluate } from "../desktop/measures";
+import { fieldIds } from "../desktop/presentation";
+import { Dictionary } from "./Dictionary";
 import { HistoryPanel } from "./HistoryPanel";
-import { combine, equal, type Field, type Saved } from "../desktop/history";
+import {
+  selectedAnswers,
+  combine,
+  equal,
+  type Field,
+  type Saved,
+} from "../desktop/history";
 import { pathLabel } from "../desktop/directory";
 import { snapshot, receive } from "./session";
-import { Illustration, MediaPanel } from "./MediaPanel";
+import { MainImage } from "./MainImage";
+import { incomplete } from "../desktop/search";
+import { MediaPanel } from "./MediaPanel";
 import { loadMedia, mediaStore, publicMedia } from "./media";
 import { Associations } from "./Associations";
 import {
@@ -18,14 +35,7 @@ import { packages } from "./freight";
 import { Logistics } from "./Logistics";
 import { kinds, logisticsError } from "./freight";
 import { Technical } from "./Technical";
-import {
-  technical,
-  storeTechnical,
-  formatted,
-  applicable,
-  effective,
-  invalidTech,
-} from "./technicalDemo";
+import { answerIssues, renderRow, type Answer } from "../desktop/answers";
 import { Presentation, Reading } from "./Presentation";
 import {
   editorial,
@@ -89,11 +99,13 @@ function Icon({ name }: { name: keyof typeof icons }) {
   );
 }
 export function ArticleDialog({
+  enrich,
   item,
   catalog,
   close,
   saved,
 }: {
+  enrich?: number;
   item: Article;
   catalog: Snapshot;
   close: () => void;
@@ -117,17 +129,118 @@ export function ArticleDialog({
     );
   const [demo, update] = useState(() => original);
   const key = catalog.id + "/" + item.id;
-  const revisions = technical(key, speakerDemo(item), fields(item).impedance);
-  const base = revisions.at(-1)!.sheet;
+  const base: {
+    value: string;
+    input?: typeof item.impedanceInput;
+    meta?: typeof item.impedanceMeta;
+  } = {
+    value: fields(item).impedance,
+    input: item.impedanceInput,
+    meta: item.impedanceMeta,
+  };
+  const [assistance, setAssistance] = useState<import("./Excerpt").Work>({
+    decisions: [],
+    lines: [],
+  });
+  const decided = editing && assistance.decisions.length > 0;
   const [tech, setTech] = useState(base),
-    [fold, setFold] = useState<Record<number, boolean>>({}),
-    [focus, target] = useState(""),
-    [note, setNote] = useState("");
-  const techChanged = JSON.stringify(tech) !== JSON.stringify(base);
-  const hasTech = Object.keys(base).some((id) => effective(id, base));
-  const kpis = Object.entries(base).filter(
-    ([id, e]) =>
-      e.pinned && e.level !== 3 && applicable(e) && effective(id, base),
+    [fold, setFold] = useState<Record<string, boolean>>({}),
+    [focus, target] = useState("");
+  const [draftAnswers, setAnswers] = useState<Answer[]>(item.answers ?? []);
+  const answers = editing ? draftAnswers : (item.answers ?? []);
+  const techChanged =
+    editing &&
+    (!equal(tech.meta, baselineItem.impedanceMeta) ||
+      !equal(answers, baselineItem.answers ?? []) ||
+      tech.value !== fields(baselineItem).impedance);
+  const [changes, setChanges] = useState<Record<string, Rule | null>>({});
+  const [ruleFocus, focusRule] = useState("");
+  const rulesDirty = editing && Object.keys(changes).length > 0;
+  const reclassifying = editing && demo.family !== original.family;
+  const before = assess(
+    catalog.directory,
+    baselineItem,
+    original.family,
+    baselineItem.answers ?? [],
+    {},
+    baselineItem.impedanceMeta,
+  ).rows;
+  const { rows, retained, traces } = assess(
+    catalog.directory,
+    editing
+      ? {
+          id: item.id,
+          impedance: tech.value ? Number(tech.value) : null,
+          net_kg: measurement(draft.net_kg),
+        }
+      : item,
+    demo.family,
+    answers,
+    editing ? changes : {},
+    editing ? tech.meta : base.meta,
+  );
+  function applyRule(id: string, rule: Rule | null) {
+    setChanges((prev) => {
+      const updated = { ...prev, [id]: rule };
+      const old = before.find((r) => r.property.id === id)?.local ?? null;
+      if (equal(rule, old)) delete updated[id];
+      return updated;
+    });
+  }
+  const imp = rows.find((r) => r.property.id === fieldIds.impedance);
+  const impedanceActive =
+    imp?.state === "active" && imp.values.requirement !== "na";
+  const impUnit = catalog.directory.units.find(
+    (u) => u.id === imp?.values.unit,
+  );
+  const impReference = catalog.directory.units.find(
+    (u) => u.code === "ohm" && u.standard,
+  );
+  function impedanceText() {
+    const raw = editing ? tech.value : base.value;
+    if (!impUnit || !impReference || !raw) return raw ? raw + " Ω" : "—";
+    try {
+      return formatMeasure(
+        evaluate({ text: raw, unit: impReference, op: "=" }),
+        impUnit,
+        catalog.locale,
+        12,
+      );
+    } catch {
+      return raw ? raw + " Ω" : "—";
+    }
+  }
+  const hasTech = rows.some(
+    (r) => r.count && r.property.id !== fieldIds.net_kg,
+  );
+  const kpis = rows.filter(
+    (r) =>
+      r.state === "active" &&
+      r.values.requirement !== "na" &&
+      r.count &&
+      (r.values.kpi ||
+        (r.property.id === fieldIds.impedance &&
+          !r.origins.kpi &&
+          speakerDemo(item))) &&
+      r.property.id !== fieldIds.net_kg,
+  );
+  let malformed = false,
+    errors: string[] = [],
+    warnings: string[] = [];
+  try {
+    ({ errors, warnings } = answerIssues(
+      catalog.directory,
+      demo.family,
+      rows,
+      retained,
+    ));
+  } catch {
+    malformed = true;
+  }
+  malformed ||= answers.some(
+    (a) =>
+      catalog.directory.dictionary.find((p) => p.id === a.property)?.policy
+        .formula && !a.meta?.overrideReason?.trim(),
   );
   const initial = editorial(baselineItem);
   const library = catalog.library.map(usage);
@@ -155,7 +268,28 @@ export function ArticleDialog({
     }));
   const savedMedia = loadMedia(key, speakerDemo(item));
   const [media, setMedia] = useState(savedMedia.rows);
-  const mainImage = (editing ? media : savedMedia.rows).find((r) => r.main);
+  const [photoDraft, setPhoto] = useState(item.image);
+  const [staged, stage] = useState<{ id: string; src: string }>();
+  const photo = editing ? photoDraft : item.image;
+  const photoChanged =
+    editing && !equal(photo ?? null, baselineItem.image ?? null);
+  const src = photo
+    ? editing && staged?.id === photo.id
+      ? staged.src
+      : catalog.thumbnails?.[photo.id]
+    : undefined;
+  const imagePanel = (
+    <MainImage
+      en={catalog.locale === "en"}
+      photo={photo}
+      src={src}
+      edit={editing}
+      change={(p, thumbnail) => {
+        if (p && thumbnail) stage({ id: p.id, src: thumbnail });
+        setPhoto(p);
+      }}
+    />
+  );
   const mediaChanged =
     JSON.stringify(media) !== JSON.stringify(savedMedia.rows);
   const latest = relations(catalog);
@@ -235,7 +369,10 @@ export function ArticleDialog({
     JSON.stringify(draft) !== JSON.stringify(fields(baselineItem));
   const dirty =
     editing &&
-    (mediaChanged ||
+    (decided ||
+      photoChanged ||
+      rulesDirty ||
+      mediaChanged ||
       changed.length > 0 ||
       techChanged ||
       copyChanged ||
@@ -246,16 +383,16 @@ export function ArticleDialog({
     needsReview(
       original,
       demo,
-      publicMedia(media) !== publicMedia(savedMedia.rows) ||
+      photoChanged ||
+        (rulesDirty && needsRuleReview(before, rows)) ||
+        publicMedia(media) !== publicMedia(savedMedia.rows) ||
         contentChanged ||
         important ||
         techChanged ||
         affected.has(item.id),
       catalog.directory.keyword,
     );
-  const missingRequired = Object.entries(tech).some(
-    ([id, e]) => applicable(e) && !e.level && !effective(id, tech),
-  );
+  const missingRequired = rows.some((r) => r.issues.length) || !!errors.length;
   const validating = demo.review === 2 && original.review !== 2;
   const exempt = (reason: string) =>
     reason === "none" ||
@@ -392,11 +529,18 @@ export function ArticleDialog({
         ...(savedMedia.rows.length ? ["documents"] : []),
       ];
   const active = tabs.includes(tab) ? tab : "overview";
-  const impedance = measurement(draft.impedance),
+  const impedance =
+      tech.input && draft.impedance === tech.value
+        ? Number(draft.impedance)
+        : measurement(draft.impedance),
     net_kg = measurement(draft.net_kg);
   const values = digital
     ? { impedance: null, net_kg: null }
-    : { impedance, net_kg };
+    : {
+        technical: publicValues(catalog.directory, rows, retained),
+        impedance: impedanceActive ? impedance : null,
+        net_kg,
+      };
   const physical = digital
     ? baselineItem.physical
     : {
@@ -411,6 +555,10 @@ export function ArticleDialog({
     const { freight, ...values } = demo;
     return {
       ...baselineItem,
+      image: photo ?? null,
+      answers,
+      impedanceMeta: tech.meta,
+      impedanceInput: tech.input,
       name: draft.name,
       impedance,
       net_kg,
@@ -421,8 +569,29 @@ export function ArticleDialog({
       presentation: serialize(copy, baselineItem.presentation),
     };
   }
-  function merge(keys: Field[]) {
+  function merge(keys: Field[], targets: string[]) {
     const merged = combine(item as Saved, localItem(), keys);
+    if (keys.includes("answers") && targets.length)
+      merged.answers = selectedAnswers(item, localItem(), targets);
+    setPhoto(merged.image);
+    setAssistance({
+      lines: assistance.lines,
+      decisions: assistance.decisions.filter(
+        (d) =>
+          ["reject", "defer"].includes(d.action) ||
+          (d.property === fieldIds.impedance
+            ? merged.impedanceMeta
+            : merged.answers?.find((a) => a.property === d.property)?.cells[0]
+                ?.meta
+          )?.proofs?.some((p) => p.id === d.id),
+      ),
+    });
+    setAnswers(merged.answers ?? []);
+    setTech({
+      value: keys.includes("impedance") ? draft.impedance : base.value,
+      input: merged.impedanceInput,
+      meta: merged.impedanceMeta,
+    });
     const resolved = identity(catalog, merged);
     const fresh = editorial(item);
     const result = fields(merged);
@@ -489,13 +658,59 @@ export function ArticleDialog({
         ? "description"
         : !digital &&
             ((missingRequired && demo.review === 2 && !review) ||
-              (tech.span?.value && !tech.span.reason?.trim()) ||
-              invalidTech(tech) ||
+              malformed ||
               (impedance !== null && !Number.isFinite(impedance)))
           ? "technical"
           : freightIssue
             ? "logistics"
             : "";
+  function startEdit() {
+    setAssistance({ decisions: [], lines: [] });
+    setChangeId(crypto.randomUUID());
+    setPhoto(item.image);
+    stage(undefined);
+    setStart(item);
+    markGenerated(false);
+    setBaseline(latest);
+    setLinks(latest.links);
+    setMedia(savedMedia.rows);
+    setTech(base);
+    setAnswers(item.answers ?? []);
+
+    setDraft(fields(item));
+    update(original);
+    setCopy(initial);
+    choose(active === "overview" ? "identity" : active);
+    setChanges({});
+    focusRule("");
+    setEditing(true);
+  }
+  useEffect(() => {
+    if (!enrich || editing) return;
+    const row = incomplete(catalog, item)[0];
+    if (!row) return;
+    startEdit();
+    if (row.property.id === fieldIds.net_kg) {
+      choose("logistics");
+      requestAnimationFrame(() =>
+        document.getElementById("net-weight")?.focus(),
+      );
+      return;
+    }
+    target(row.property.id);
+    setFold({ [row.values.group]: true });
+    choose("technical");
+    requestAnimationFrame(() => {
+      const el = document.getElementById("tech-" + row.property.id);
+      el?.scrollIntoView({ block: "center" });
+      const control =
+        el?.querySelector<HTMLElement>(
+          "input:not(:disabled),select:not(:disabled),textarea:not(:disabled)",
+        ) ?? el?.querySelector("button:not(.star)");
+      if (control instanceof HTMLElement)
+        control.focus({ preventScroll: true });
+    });
+  }, [enrich]);
   useEffect(() => {
     document.title = heading + " · " + catalog.name + " — Gear42";
   }, [heading, catalog.name]);
@@ -526,7 +741,7 @@ export function ArticleDialog({
     setMedia(savedMedia.rows);
     setLinks(graph.links);
     setTech(base);
-    setNote("");
+
     setDraft(fields(item));
     update(original);
     setCopy(initial);
@@ -637,13 +852,25 @@ export function ArticleDialog({
       const { freight, ...values } = committed;
       const identification = { ...values, kind: freight.kind };
       const data =
+        decided ||
+        photoChanged ||
+        rulesDirty ||
+        techChanged ||
         contentChanged ||
         copyChanged ||
         !equal(physical, item.physical) ||
         JSON.stringify(identification) !== JSON.stringify(item.identification)
           ? {
               ...draft,
+              enrichment: decided ? assistance.decisions : undefined,
+              image: photoChanged ? (photo ?? null) : undefined,
+              answers,
+              impedanceMeta: tech.meta,
               revision: baseRevision,
+              nomenclature:
+                rulesDirty || reclassifying || techChanged
+                  ? { token: catalog.token, changes }
+                  : undefined,
               physical,
               changeId,
               skuException,
@@ -677,10 +904,11 @@ export function ArticleDialog({
                   }
                 : undefined,
               impedance: digital ? item.impedance : impedance,
+              impedanceInput: digital ? item.impedanceInput : tech.input,
               net_kg: digital ? item.net_kg : net_kg,
             }
           : undefined;
-      if (!digital) storeTechnical(key, revisions, tech, note);
+
       saveLinks(catalog, item.id, graph, links);
       commitIdentity(catalog, item, committed);
       if (mediaChanged)
@@ -706,7 +934,7 @@ export function ArticleDialog({
           next.catalog.articles.find((a) => a.id === item.id)!,
         ),
       );
-      setNote("");
+
       saved(next.catalog);
       setEditing(false);
       setError(false);
@@ -720,10 +948,14 @@ export function ArticleDialog({
     }
   }
 
+  function dictionaryLabel(id: string) {
+    const row = catalog.directory.dictionary.find((r) => r.id === id);
+    return row && t(row.name, row.en || row.name);
+  }
   const weight =
     current.freight.kind === 2
       ? t("Poids à vide", "Tare weight")
-      : t("Poids net", "Net weight");
+      : (dictionaryLabel(fieldIds.net_kg) ?? t("Poids net", "Net weight"));
   function weightMetric() {
     if (item.net_kg === null) return null;
     return (
@@ -764,14 +996,8 @@ export function ArticleDialog({
         />
       )}
       <header>
-        {mainImage ? (
-          <button
-            className="main-image"
-            aria-label={t("Voir les illustrations", "View illustrations")}
-            onClick={() => choose("documents")}
-          >
-            <Illustration id={mainImage.id} crop={mainImage.crop} />
-          </button>
+        {src ? (
+          <img className="main-image" alt="" src={src} />
         ) : (
           <div className="symbol">
             <Icon name="box" />
@@ -851,34 +1077,81 @@ export function ArticleDialog({
               {hasMeasures && (
                 <div>
                   <h3>{t("Caractéristiques", "Specifications")}</h3>
-                  {kpis.map(([id, e]) => (
+                  {kpis.map((r) => (
                     <button
+                      key={r.property.id}
                       className="metric"
-                      key={id}
                       onClick={() => {
-                        target(id);
-                        setFold({ ...fold, [e.group]: true });
+                        target(r.property.id);
+                        requestAnimationFrame(() =>
+                          document
+                            .getElementById("tech-" + r.property.id)
+                            ?.scrollIntoView({ block: "center" }),
+                        );
+                        setFold({ ...fold, [r.values.group]: true });
                         choose("technical");
                       }}
                     >
                       <Icon name="wave" />
-                      {t(...e.name)}
-                      <strong>{formatted(id, base, t)}</strong>
+                      {dictionaryLabel(r.property.id)}
+                      <strong>
+                        {r.property.id === fieldIds.impedance
+                          ? impedanceText()
+                          : retained
+                              .filter((a) => a.property === r.property.id)
+                              .map((a) =>
+                                renderRow(
+                                  catalog.directory,
+                                  a,
+                                  catalog.locale === "en",
+                                  r.values.unit,
+                                ),
+                              )
+                              .join(", ")}
+                      </strong>
                     </button>
                   ))}
                   {weightMetric()}
                 </div>
               )}
             </div>
+            {imagePanel}
+            {!editing && (
+              <ProductPDF
+                key={catalog.token + item.revision}
+                catalog={catalog}
+                item={item}
+                fix={(tab, id) => {
+                  startEdit();
+                  choose(tab === "image" ? "identity" : tab);
+                  const row = rows.find((r) => r.property.id === id);
+                  if (row) {
+                    target(row.property.id);
+                    setFold({ [row.values.group]: true });
+                  }
+                  requestAnimationFrame(() => {
+                    const el = id
+                      ? document.getElementById("tech-" + id)
+                      : tab === "identity"
+                        ? document.getElementById("review-status")
+                        : tab === "image"
+                          ? document.querySelector(".photo-editor")
+                          : null;
+                    if (el?.parentElement instanceof HTMLDetailsElement)
+                      el.parentElement.open = true;
+                    el?.scrollIntoView({ block: "center" });
+                  });
+                }}
+              />
+            )}
+            {!editing && (
+              <InternalPDF key={item.revision} catalog={catalog} item={item} />
+            )}
             <Reading
-              data={initial}
+              data={editing ? copy : initial}
               lang={catalog.locale}
               t={t}
-              values={
-                digital
-                  ? { net_kg: null, impedance: null }
-                  : { net_kg: item.net_kg, impedance: item.impedance }
-              }
+              values={values}
             />
           </>
         )}
@@ -889,8 +1162,33 @@ export function ArticleDialog({
           active !== "technical" &&
           active !== "links" &&
           active !== "documents" && <h3>{labels[active]}</h3>}
+        {active === "identity" && imagePanel}
         {active === "identity" && (
           <Identification
+            preview={
+              reclassifying && (
+                <Preview
+                  c={catalog}
+                  before={before}
+                  after={rows}
+                  oldFamily={original.family}
+                  secondary={demo.secondary}
+                  keep={(on) =>
+                    update({
+                      ...demo,
+                      secondary: on
+                        ? [...demo.secondary, original.family]
+                        : demo.secondary.filter((id) => id !== original.family),
+                    })
+                  }
+                  open={(id) => {
+                    focusRule(id);
+                    choose("technical");
+                  }}
+                  apply={applyRule}
+                />
+              )
+            }
             directory={catalog.directory}
             markGenerated={markGenerated}
             d={demo}
@@ -911,6 +1209,14 @@ export function ArticleDialog({
         )}
         {active === "description" && !item.presentation.unsupported && (
           <Presentation
+            illustration={
+              photo?.rights === "allowed" && src ? (
+                <figure>
+                  <img style={{ maxWidth: 220 }} src={src} alt="" />
+                  <figcaption>{photo.credit}</figcaption>
+                </figure>
+              ) : null
+            }
             library={library}
             data={copy}
             update={setCopy}
@@ -919,6 +1225,28 @@ export function ArticleDialog({
             t={t}
             values={values}
             eligible={!review && demo.review === 2 && !demo.archived}
+          />
+        )}
+        {active === "technical" &&
+          editing &&
+          catalog.directory.dictionary.some(
+            (r) => r.category === "list" && r.extensible && !r.archived,
+          ) && (
+            <details className="registry">
+              <summary>
+                {t("Ajouter une option commune", "Add shared option")}
+              </summary>
+              <Dictionary catalog={catalog} saved={saved} sheet />
+            </details>
+          )}
+        {active === "technical" && (
+          <ArticleRules
+            c={catalog}
+            rows={rows}
+            editing={editing}
+            focus={ruleFocus}
+            family={current.family}
+            apply={applyRule}
           />
         )}
         {active === "technical" && digital && (
@@ -930,24 +1258,64 @@ export function ArticleDialog({
           </p>
         )}{" "}
         {active === "technical" && !digital && (
-          <Technical
-            sheet={editing ? tech : base}
-            change={(next) => {
-              setTech(next);
-              setDraft({ ...draft, impedance: next.impedance.value });
-            }}
-            editing={editing}
-            t={t}
-            family={familyName}
-            revisions={revisions}
-            fold={fold}
-            setFold={setFold}
-            focus={focus}
-            restored={setNote}
-          />
+          <>
+            <Technical
+              assist={{
+                work: assistance,
+                update: setAssistance,
+                id: item.id,
+                identity: current,
+              }}
+              traces={traces}
+              catalog={catalog}
+              family={current.family}
+              rows={rows}
+              answers={answers}
+              save={setAnswers}
+              display={impedanceText()}
+              impedance={editing ? tech : base}
+              setRule={(r, settings) =>
+                applyRule(r.property.id, {
+                  property: r.property.id,
+                  mode: "override",
+                  ...r.local,
+                  settings: { ...r.local?.settings, ...settings },
+                })
+              }
+              change={(next) => {
+                setTech({ ...next, input: next.input });
+                setDraft({ ...draft, impedance: next.value });
+              }}
+              editing={editing}
+              t={t}
+              fold={fold}
+              setFold={setFold}
+              focus={focus}
+            />
+            {malformed && (
+              <small role="alert">
+                {t(
+                  "Vérifiez les mesures et les motifs de surcharge.",
+                  "Check measurements and override reasons.",
+                )}
+              </small>
+            )}
+            {!!errors.length && (
+              <small role="alert">
+                {t(
+                  "Validation impossible · option interdite, propriété archivée ou doublon.",
+                  "Validation blocked · forbidden option, archived property or duplicate.",
+                )}
+              </small>
+            )}
+            {!!warnings.length && (
+              <small>{t("Doublon à vérifier", "Check duplicate")}</small>
+            )}
+          </>
         )}
         {active === "logistics" && (
           <Logistics
+            weightLabel={weight}
             packing={packing}
             d={{
               ...current,
@@ -1026,8 +1394,8 @@ export function ArticleDialog({
                         )
                       : active === "technical"
                         ? t(
-                            "Démo · Seule l’impédance est conservée sur disque.",
-                            "Demo · Only impedance is saved to disk.",
+                            "Valeurs techniques enregistrées avec la fiche.",
+                            "Technical values are saved with the item.",
                           )
                         : active === "description"
                           ? t(
@@ -1062,22 +1430,15 @@ export function ArticleDialog({
                             "Complétez les obligations ou choisissez Brouillon",
                             "Complete required fields or choose Draft",
                           )
-                        : invalid === "technical" &&
-                            tech.span?.value &&
-                            !tech.span.reason?.trim()
+                        : invalid === "technical"
                           ? t(
-                              "Motif de surcharge obligatoire",
-                              "Override reason required",
+                              "Vérifiez les nombres, angles et bornes de fréquence",
+                              "Check numbers, angles and frequency limits",
                             )
-                          : invalid === "technical"
-                            ? t(
-                                "Vérifiez les nombres, angles et bornes de fréquence",
-                                "Check numbers, angles and frequency limits",
-                              )
-                            : t(
-                                "Nombre positif ou nul attendu",
-                                "Enter a non-negative number",
-                              ))
+                          : t(
+                              "Nombre positif ou nul attendu",
+                              "Enter a non-negative number",
+                            ))
             ) : dirty ? (
               review ? (
                 t(
@@ -1113,24 +1474,7 @@ export function ArticleDialog({
             </button>
           </>
         ) : (
-          <button
-            className="primary"
-            onClick={() => {
-              setChangeId(crypto.randomUUID());
-              setStart(item);
-              markGenerated(false);
-              setBaseline(latest);
-              setLinks(latest.links);
-              setMedia(savedMedia.rows);
-              setTech(base);
-              setNote("");
-              setDraft(fields(item));
-              update(original);
-              setCopy(initial);
-              choose(active === "overview" ? "identity" : active);
-              setEditing(true);
-            }}
-          >
+          <button className="primary" onClick={startEdit}>
             <Icon name="edit" />
             {t("Modifier", "Edit")}
           </button>

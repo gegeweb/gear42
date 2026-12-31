@@ -1,697 +1,715 @@
+import { Excerpt } from "./Excerpt";
+import { technicalMessages } from "./Nomenclature";
+import { assess, completion, stats } from "../desktop/calculations";
+import { Provenance } from "./Provenance";
 import React, { useState } from "react";
+import type { Effective, Settings } from "../desktop/nomenclature";
 import {
-  applicable,
-  effective,
-  formatted,
-  span,
-  type Entry,
-  type Sheet,
-  type Revision,
-} from "./technicalDemo";
+  convert,
+  formatNumber,
+  referenceNumber,
+  type Unit,
+  type OriginalInput,
+} from "../desktop/measures";
+import { fieldIds } from "../desktop/presentation";
+import { selectable, type Definition } from "../desktop/dictionary";
+import {
+  makeRow,
+  copyRow,
+  present,
+  definition,
+  numeric,
+  scale,
+  renderRow,
+  type Answer,
+  type Cell,
+} from "../desktop/answers";
+import type { Snapshot } from "../desktop/service";
 import type { Translate } from "./identity";
 import "./technical.css";
 
-export function Technical({
-  sheet: s,
-  change,
-  editing,
-  t,
-  family,
-  revisions,
-  fold,
-  setFold,
-  focus,
-  restored,
-}: {
-  sheet: Sheet;
-  change: (sheet: Sheet) => void;
+export type Entry = {
+  meta?: import("../desktop/answers").Meta;
+  value: string;
+  input?: OriginalInput;
+  verified?: boolean;
+};
+type Props = {
+  assist: import("./Excerpt").Assist;
+  traces: ReturnType<typeof assess>["traces"];
+  catalog: Snapshot;
+  family: string;
+  rows: Effective[];
+  answers: Answer[];
+  save: (a: Answer[]) => void;
   editing: boolean;
   t: Translate;
-  family: string;
-  revisions: Revision[];
-  fold: Record<number, boolean>;
-  setFold: (v: Record<number, boolean>) => void;
+  display: string;
+  impedance: Entry;
+  change: (e: Entry) => void;
+  fold: Record<string, boolean>;
+  setFold: (v: Record<string, boolean>) => void;
   focus: string;
-  restored: (note: string) => void;
+  setRule: (r: Effective, s: Partial<Settings>) => void;
+};
+
+function Value({
+  cell: c,
+  p,
+  title,
+  patch,
+  ctx,
+}: {
+  cell: Cell;
+  p: Definition;
+  title: string;
+  patch: (v: Partial<Cell>) => void;
+  ctx: Props;
 }) {
-  const [query, search] = useState(""),
-    [filter, select] = useState(""),
-    [detail, show] = useState(focus),
-    [kilo, scale] = useState(false);
-  const [filteredFold, setFilteredFold] = useState<Record<number, boolean>>({});
-  const filtering = !!query || !!filter;
-  const [history, compare] = useState(false),
-    [from, setFrom] = useState(Math.max(0, revisions.length - 2)),
-    [to, setTo] = useState(revisions.length - 1),
-    [reason, setReason] = useState("");
-  const groups = [
-    t("Acoustique", "Acoustics"),
-    t("Électricité", "Electrical"),
-    "Installation",
-    t("Connectique", "Connectors"),
-    t("Construction", "Construction"),
-    "Exceptions",
-  ];
-  const levels = [
-    t("Obligatoire", "Required"),
-    t("Attendu", "Expected"),
-    t("Facultatif", "Optional"),
-    t("Sans objet", "Not applicable"),
-  ];
-  const entries = Object.entries(s),
-    name = (e: Entry) => t(...e.name);
-  const missing = (id: string) => !effective(id, s);
-  const counted = entries.filter(
-    ([id, e]) =>
-      applicable(e) && e.level < 2 && (e.group !== 3 || id === "port"),
-  );
-  const complete = (id: string) =>
-    !missing(id) &&
-    (id !== "port" ||
-      entries.every(
-        ([key, e]) => e.group !== 3 || !applicable(e) || !missing(key),
-      ));
-  function score(rows: typeof entries) {
-    const done = rows.filter(([id]) => complete(id)).length;
-    return rows.length ? done + "/" + rows.length : "—";
-  }
-  const required = counted.filter(([, e]) => !e.level),
-    expected = counted.filter(([, e]) => e.level);
-  const normalize = (text: string) =>
-    text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  const matches = ([id, e]: [string, Entry]) =>
-    (editing || !missing(id)) &&
-    normalize(name(e) + " " + e.unit).includes(normalize(query.trim())) &&
-    (!filter ||
-      (filter === "missing" && applicable(e) && missing(id) && e.level < 2) ||
-      (filter === "required" && applicable(e) && missing(id) && !e.level) ||
-      (filter === "pinned" && applicable(e) && e.pinned) ||
-      (filter === "exceptions" && !applicable(e)) ||
-      (filter === "locked" && e.locked) ||
-      (filter === "review" && !e.verified));
-  function patch(id: string, part: Partial<Entry>) {
-    const next = { ...s, [id]: { ...s[id], ...part } };
-    if (
-      (id === "low" || id === "high") &&
-      ("value" in part || "excluded" in part)
-    )
-      next.span = { ...s.span, verified: false };
-    change(next);
-  }
-  function edit(id: string, value: string) {
-    patch(id, {
-      value: id === "impedance" ? value.replace(",", ".") : value,
-      verified: false,
-    });
-  }
-  function toggleAll(value: boolean) {
-    (filtering ? setFilteredFold : setFold)(
-      Object.fromEntries(groups.map((_, i) => [i, value])),
+  const { catalog: cat, t, family } = ctx,
+    dir = cat.directory,
+    en = cat.locale === "en";
+  const units = dir.units.filter((u) => u.quantity === p.quantity);
+  const u = scale(dir, p, c.unit);
+  const field = title + (u.symbol ? " (" + u.symbol + ")" : "");
+  const choices = (key: "unit" | "endUnit") =>
+    units.length > 0 && (
+      <select
+        aria-label={
+          t("Unité", "Unit") + " · " + title + (key === "endUnit" ? " 2" : "")
+        }
+        value={c[key] ?? c.unit ?? ""}
+        onChange={(ev) => patch({ [key]: ev.target.value })}
+      >
+        {units.map((v) => (
+          <option key={v.id} value={v.id}>
+            {v.symbol}
+          </option>
+        ))}
+      </select>
     );
-  }
-  function addPort() {
-    const id = crypto.randomUUID();
-    change({
-      ...s,
-      [id]: {
-        ...s.port,
-        value: "1",
-        locked: false,
-        verified: false,
-        pinned: false,
-        excluded: false,
-        source: "",
-        confidence: 0,
-      },
-    });
-    setFold({ ...fold, 3: true });
-    search("");
-    select("");
-  }
-  const missingRequired = required.filter(([id]) => !complete(id)).length;
-  const left = revisions[from].sheet,
-    right = revisions[to].sheet;
-  const differences = Object.keys(left).filter(
-    (id) =>
-      right[id] &&
-      (left[id].value !== right[id].value || left[id].unit !== right[id].unit),
-  );
-  React.useEffect(() => {
-    if (focus)
-      document
-        .getElementById("tech-" + focus)
-        ?.scrollIntoView({ block: "center" });
-  }, [focus]);
+  if (p.kind === "choice" || p.kind === "boolean")
+    return (
+      <select
+        aria-label={title}
+        value={c.text}
+        onChange={(ev) => patch({ text: ev.target.value })}
+      >
+        <option value="">—</option>
+        {p.kind === "boolean" ? (
+          <>
+            <option value="true">{t("Oui", "Yes")}</option>
+            <option value="false">{t("Non", "No")}</option>
+          </>
+        ) : (
+          dir.dictionary
+            .filter(
+              (o) =>
+                o.category === "option" &&
+                o.list === p.list &&
+                (o.id === c.text || selectable(o, p.id, family, cat)),
+            )
+            .sort((a, b) => a.position - b.position)
+            .map((o) => (
+              <option
+                key={o.id}
+                value={o.id}
+                disabled={!selectable(o, p.id, family, cat)}
+              >
+                {(en && o.en) || o.name}
+              </option>
+            ))
+        )}
+      </select>
+    );
+  const ops: Record<string, string[]> = {
+    strict: ["<", ">"],
+    inclusive: ["≤", "≥"],
+    comparison: ["=", "≈", "<", ">", "≤", "≥"],
+  };
   return (
-    <div className="tech">
-      <div className="tech-head">
-        <b>{family}</b>
-        <button
-          aria-label={t("Historique", "History")}
-          aria-pressed={history}
-          onClick={() => compare(!history)}
+    <>
+      {ops[p.form] && (
+        <select
+          aria-label={t("Opérateur", "Operator")}
+          value={c.op}
+          onChange={(ev) => patch({ op: ev.target.value as Cell["op"] })}
         >
-          ↶ {t("Historique", "History")}
-        </button>
-      </div>
-      {history && (
-        <div className="tech-panel">
-          <div className="tech-tools">
-            {[from, to].map((v, i) => (
-              <label key={i}>
-                {i
-                  ? t("Comparer à", "Compare to")
-                  : t("Révision source", "Source revision")}{" "}
-                <select
-                  value={v}
-                  onChange={(ev) => (i ? setTo : setFrom)(+ev.target.value)}
-                >
-                  {revisions.map((r, j) => (
-                    <option value={j} key={j}>
-                      #{j + 1} · {r.note || t("Modification", "Edit")}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </div>
-          {!differences.length && (
-            <p>
-              {t(
-                "Aucune différence de valeur sur les propriétés communes.",
-                "No value differences for shared properties.",
-              )}
-            </p>
+          {ops[p.form].map((op) => (
+            <option key={op}>{op}</option>
+          ))}
+        </select>
+      )}
+      {p.form === "approx" && "≈"}
+      <input
+        aria-label={field}
+        value={c.text}
+        onChange={(ev) => patch({ text: ev.target.value })}
+      />
+      {numeric(p) && choices("unit")}
+      {p.translatable && (
+        <input
+          aria-label={title + " EN"}
+          placeholder="EN"
+          value={c.en ?? ""}
+          onChange={(ev) => patch({ en: ev.target.value })}
+        />
+      )}
+      {p.form === "range" && (
+        <>
+          <label>
+            <input
+              type="checkbox"
+              checked={!!c.openLow}
+              onChange={(ev) => patch({ openLow: ev.target.checked })}
+            />
+            {t("Min. exclu", "Open min.")}
+          </label>
+          <input
+            aria-label={title + " max"}
+            value={c.end ?? ""}
+            onChange={(ev) => patch({ end: ev.target.value })}
+          />
+          {choices("endUnit")}
+          <label>
+            <input
+              type="checkbox"
+              checked={!!c.openHigh}
+              onChange={(ev) => patch({ openHigh: ev.target.checked })}
+            />
+            {t("Max. exclu", "Open max.")}
+          </label>
+        </>
+      )}
+      {p.form === "tolerance" && (
+        <>
+          <label>
+            {c.plus === undefined ? "±" : "−"}
+            <input
+              value={c.minus ?? ""}
+              onChange={(ev) => patch({ minus: ev.target.value })}
+            />
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={c.plus !== undefined}
+              onChange={(ev) =>
+                patch({ plus: ev.target.checked ? "" : undefined })
+              }
+            />
+            {t("Asymétrique", "Asymmetric")}
+          </label>
+          {c.plus !== undefined && (
+            <label>
+              +
+              <input
+                value={c.plus}
+                onChange={(ev) => patch({ plus: ev.target.value })}
+              />
+            </label>
           )}
-          {differences.map((id) => (
-            <div className="tech-tools" key={id}>
-              <b>{name(left[id])}</b> {formatted(id, left, t)} →{" "}
-              {formatted(id, right, t)}
-              {s[id] && JSON.stringify(s[id]) !== JSON.stringify(right[id]) && (
-                <small>
-                  {t(
-                    "Modification ultérieure · valeur actuelle",
-                    "Later change · current value",
-                  )}{" "}
-                  {formatted(id, s, t)}
-                </small>
-              )}
-              {editing && s[id] && (
+          <label>
+            <input
+              type="checkbox"
+              checked={!!c.relative}
+              onChange={(ev) => patch({ relative: ev.target.checked })}
+            />
+            %
+          </label>
+        </>
+      )}
+    </>
+  );
+}
+
+export function Technical(ctx: Props) {
+  const {
+      catalog: c,
+      rows,
+      editing,
+      t,
+      answers,
+      save,
+      fold,
+      setFold,
+      focus,
+    } = ctx,
+    dir = c.directory,
+    en = c.locale === "en";
+  const [query, search] = useState(""),
+    [filter, select] = useState("");
+  const label = (p: Definition) => (en && p.en) || p.name;
+  const normalize = (s: string) =>
+    s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  const groups = new Map<string, Effective[]>();
+  for (const r of rows) {
+    if (r.property.id === fieldIds.net_kg || (!editing && !r.count && !filter))
+      continue;
+    const exception = r.state !== "active";
+    if (
+      (filter === "exceptions" && !exception) ||
+      (filter === "missing" &&
+        !r.issues.length &&
+        !(
+          r.values.requirement === "expected" &&
+          !r.count &&
+          r.state === "active"
+        )) ||
+      !normalize(
+        [
+          label(r.property),
+          r.property.name,
+          r.property.code,
+          r.property.aliases,
+          r.property.aliasesEn,
+        ].join(" "),
+      ).includes(normalize(query))
+    )
+      continue;
+    const group = exception ? "exceptions" : r.values.group;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(r);
+  }
+  function all(open: boolean) {
+    setFold(Object.fromEntries([...groups.keys()].map((k) => [k, open])));
+  }
+  function property(r: Effective) {
+    const p = r.property,
+      name = label(p),
+      id = p.id,
+      imp = id === fieldIds.impedance;
+    const items = answers.filter((a) => a.property === id);
+    const full = r.values.maximum !== null && items.length >= r.values.maximum;
+    const editable =
+      editing && r.state === "active" && r.values.requirement !== "na";
+    function replace(list: Answer[]) {
+      save(
+        [...answers.filter((a) => a.property !== id), ...list].sort((a, b) =>
+          a.property.localeCompare(b.property),
+        ),
+      );
+    }
+    function move(i: number, j: number) {
+      const copy = [...items];
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+      replace(copy);
+    }
+    const trace = ctx.traces[id];
+    const blank = !trace && !items.length && !p.multiple && editable && !imp;
+    const shown = blank ? [makeRow(p, dir)] : items;
+    return (
+      <div key={id} id={"tech-" + id} className="answer-property">
+        <div className="tech-tools">
+          <button
+            className="star"
+            disabled={!editable}
+            aria-pressed={r.values.kpi}
+            aria-label={"KPI · " + name}
+            onClick={() => ctx.setRule(r, { kpi: !r.values.kpi })}
+          >
+            {r.values.kpi ? "★" : "☆"}
+          </button>
+          <b>{name}</b>
+          <small>
+            {
+              {
+                required: t("Obligatoire", "Required"),
+                expected: t("Attendu", "Expected"),
+                optional: t("Facultatif", "Optional"),
+                na: t("Sans objet", "Not applicable"),
+              }[r.values.requirement]
+            }
+          </small>
+          {imp &&
+            (editable && !ctx.impedance.meta?.locked ? (
+              <Impedance
+                units={dir.units}
+                e={ctx.impedance}
+                t={t}
+                field={name}
+                change={(part) => ctx.change({ ...ctx.impedance, ...part })}
+              />
+            ) : (
+              <b>{ctx.display}</b>
+            ))}
+          {editable && p.multiple && (
+            <button
+              disabled={full}
+              onClick={() => replace([...items, makeRow(p, dir)])}
+            >
+              + {name}
+            </button>
+          )}
+        </div>
+        {r.issues.length > 0 && (
+          <small role="alert">
+            {t("À contrôler", "Check")} ·{" "}
+            {r.issues.map((i) => technicalMessages(t)[i] ?? i).join(", ")}
+          </small>
+        )}
+        {trace && (
+          <div>
+            {t("Calcul", "Calculation")} v{trace.formula.version} ·{" "}
+            {trace.automatic
+              ? renderRow(dir, trace.automatic, en, r.values.unit)
+              : t("Indisponible", "Unavailable") +
+                " · " +
+                (trace.error === "division"
+                  ? t("division par zéro", "division by zero")
+                  : trace.error === "inactive"
+                    ? t("entrée hors nomenclature", "inactive input")
+                    : trace.error === "missing"
+                      ? t("valeur manquante", "missing value")
+                      : trace.error === "incomplete"
+                        ? t("ligne incomplète", "incomplete row")
+                        : t("mesure invalide", "invalid measurement"))}
+            {!editing && items[0]?.meta?.overrideReason && (
+              <span>
+                {" "}
+                · {t("Dérogation", "Override")} · {items[0].meta.overrideReason}
+              </span>
+            )}
+            {editing &&
+              trace.formula.allowOverride &&
+              (!items.length || trace.review) &&
+              !items[0]?.meta?.locked &&
+              !items[0]?.cells.some((c) => c.meta?.locked) && (
                 <button
-                  disabled={
-                    !!s[id].locked ||
-                    !reason.trim() ||
-                    !applicable(s[id]) ||
-                    id === "span"
-                  }
                   onClick={() => {
-                    if (
-                      JSON.stringify(s[id]) !== JSON.stringify(right[id]) &&
-                      !confirm(
-                        t(
-                          "Remplacer la modification ultérieure du brouillon ?",
-                          "Replace the later change in the draft?",
-                        ),
-                      )
-                    )
-                      return;
-                    patch(id, {
-                      value: left[id].value,
-                      unit: left[id].unit,
-                      source: left[id].source,
-                      verified: false,
-                    });
-                    restored("#" + (from + 1) + " · " + reason);
-                    show(id);
-                    compare(false);
-                    select("");
-                    search("");
-                    setFold({ ...fold, [s[id].group]: true });
+                    const row = items[0] ?? makeRow(p, dir);
+                    replace([
+                      {
+                        ...row,
+                        meta: {
+                          ...row.meta,
+                          overrideReason: "",
+                          baseline: trace.baseline,
+                        },
+                      },
+                    ]);
                   }}
                 >
-                  {t("Reprendre", "Use")} #{from + 1}
+                  {items.length
+                    ? t("Réexaminer", "Review")
+                    : t("Surcharger", "Override")}
                 </button>
               )}
-            </div>
-          ))}
-          {editing && (
-            <>
+            {editable && items.length > 0 && (
               <input
-                aria-label={t("Motif de restauration", "Restore reason")}
-                placeholder={t(
-                  "Motif de restauration obligatoire",
-                  "Restore reason required",
-                )}
-                value={reason}
-                onChange={(ev) => setReason(ev.target.value)}
+                disabled={
+                  items[0].meta?.locked ||
+                  items[0].cells.some((c) => c.meta?.locked)
+                }
+                aria-label={t("Motif de surcharge", "Override reason")}
+                value={items[0].meta?.overrideReason ?? ""}
+                onChange={(ev) =>
+                  replace([
+                    {
+                      ...items[0],
+                      meta: {
+                        ...items[0].meta,
+                        overrideReason: ev.target.value,
+                      },
+                    },
+                  ])
+                }
               />
-              <small>
-                {t(
-                  "La reprise remplace la valeur du brouillon. Vérifiez les changements avant d’enregistrer.",
-                  "Restoring replaces the draft value. Check changes before saving.",
-                )}
-              </small>
-            </>
-          )}
-        </div>
-      )}
-      <div className="tech-stats">
-        <div>
-          <small>{t("Complétude", "Completeness")}</small>
-          <b>
-            {counted.length
-              ? Math.round(
-                  (100 * counted.filter(([id]) => complete(id)).length) /
-                    counted.length,
-                ) + " %"
-              : "—"}
-          </b>
-          <progress
-            value={counted.filter(([id]) => complete(id)).length}
-            max={counted.length || 1}
-          />
-        </div>
-        {[required, expected].map((list, i) => (
-          <div key={i}>
-            <small>{levels[i]}</small>
-            <b>{score(list)}</b>
-            <progress
-              value={list.filter(([id]) => complete(id)).length}
-              max={list.length || 1}
-            />
+            )}
           </div>
-        ))}
-        <button
-          onClick={() => select(filter === "pinned" ? "" : "pinned")}
-          aria-pressed={filter === "pinned"}
-        >
-          ★ {entries.filter(([, e]) => applicable(e) && e.pinned).length} KPI
-        </button>
+        )}
+        {imp && (
+          <Provenance
+            catalog={c}
+            editing={editable}
+            name={name}
+            meta={ctx.impedance.meta}
+            set={(meta) => ctx.change({ ...ctx.impedance, meta })}
+          />
+        )}
+        {shown.map((row, i) => {
+          const change = (next: Answer) =>
+            replace(shown.map((v, j) => (j === i ? next : v)));
+          return (
+            <div className="answer-row" key={p.multiple ? row.id : p.id}>
+              {row.cells.map((cell) => {
+                const child = definition(dir, cell.property),
+                  role = p.policy.roles.find((v) => v.id === cell.role);
+                const title = role ? (en && role.en) || role.name : name;
+                const patch = (part: Partial<Cell>) =>
+                  change({
+                    ...row,
+                    cells: row.cells.map((v) =>
+                      v.id === cell.id ? { ...v, ...part } : v,
+                    ),
+                  });
+                return (
+                  <div key={cell.role} className="tech-tools">
+                    {role && (
+                      <small>
+                        {title}
+                        {role.required ? " *" : ""}
+                      </small>
+                    )}
+                    {role?.expression ? (
+                      <b>
+                        ƒ{" "}
+                        {ctx.traces[cell.id]?.automatic
+                          ? renderRow(dir, ctx.traces[cell.id].automatic!, en)
+                          : t("Indisponible", "Unavailable")}
+                      </b>
+                    ) : editable && !cell.meta?.locked && !row.meta?.locked ? (
+                      <Value
+                        cell={cell}
+                        p={child}
+                        title={title}
+                        patch={(v) =>
+                          patch({
+                            ...v,
+                            ...(cell.meta?.verification === "verified"
+                              ? {
+                                  meta: {
+                                    ...cell.meta,
+                                    verification: "review",
+                                  },
+                                }
+                              : {}),
+                          })
+                        }
+                        ctx={ctx}
+                      />
+                    ) : (
+                      <b>
+                        {renderRow(
+                          dir,
+                          { ...row, cells: [cell] },
+                          en,
+                          r.values.unit,
+                        )}
+                      </b>
+                    )}
+                    {!blank && (
+                      <Provenance
+                        catalog={c}
+                        editing={editable && !row.meta?.locked}
+                        name={title}
+                        meta={cell.meta}
+                        set={(meta) => patch({ meta })}
+                      />
+                    )}
+                  </div>
+                );
+              })}
+              {p.kind === "compound" && !blank && (
+                <Provenance
+                  catalog={c}
+                  editing={editable}
+                  name={name}
+                  meta={row.meta}
+                  set={(meta) => change({ ...row, meta })}
+                />
+              )}
+              {editable && !blank && (
+                <div className="tech-tools">
+                  {p.multiple && (
+                    <>
+                      <button disabled={!i} onClick={() => move(i, i - 1)}>
+                        ↑
+                      </button>
+                      <button
+                        disabled={i === items.length - 1}
+                        onClick={() => move(i, i + 1)}
+                      >
+                        ↓
+                      </button>
+                      <button
+                        disabled={full}
+                        onClick={() => replace([...items, copyRow(row)])}
+                      >
+                        {t("Dupliquer la ligne", "Duplicate row")}
+                      </button>
+                    </>
+                  )}
+                  <button
+                    disabled={
+                      row.meta?.locked || row.cells.some((c) => c.meta?.locked)
+                    }
+                    onClick={() => replace(items.filter((v) => v !== row))}
+                  >
+                    {trace
+                      ? t("Revenir au calcul", "Use automatic result")
+                      : t("Retirer", "Remove")}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
+    );
+  }
+  const totals = (list: Effective[]) => {
+    const { complete, total } = stats(list);
+    return (
+      <small>
+        {total
+          ? Math.round((100 * complete) / total) + " %"
+          : t("Non applicable", "Not applicable")}{" "}
+        · {t("Obligatoires", "Required")} {completion(list, "required")} ·{" "}
+        {t("Attendus", "Expected")} {completion(list, "expected")}
+      </small>
+    );
+  };
+  return (
+    <div className="tech">
+      {editing && (
+        <Excerpt
+          {...ctx.assist}
+          catalog={c}
+          impedance={ctx.impedance}
+          change={ctx.change}
+          rows={rows}
+          answers={answers}
+          save={save}
+          en={en}
+        />
+      )}
+      <button
+        onClick={() => {
+          search("");
+          select(filter === "missing" ? "" : "missing");
+        }}
+      >
+        {totals(rows)}
+      </button>
       <div className="tech-tools">
         <input
           type="search"
-          aria-label={t("Rechercher une propriété", "Find a property")}
-          placeholder={t("Rechercher une propriété…", "Find a property…")}
+          aria-label={t("Rechercher une propriété", "Search properties")}
+          placeholder={t("Rechercher une propriété", "Search properties")}
           value={query}
-          onChange={(ev) => {
-            setFilteredFold({});
-            search(ev.target.value);
-          }}
+          onChange={(ev) => search(ev.target.value)}
         />
         <select
-          aria-label={t("Filtrer", "Filter")}
+          aria-label={t("Filtre technique", "Technical filter")}
           value={filter}
-          onChange={(ev) => {
-            setFilteredFold({});
-            select(ev.target.value);
-          }}
+          onChange={(ev) => select(ev.target.value)}
         >
-          <option value="">
-            {t("Toutes les propriétés", "All properties")}
-          </option>
-          <option value="pinned">★ KPI</option>
-          {editing && (
-            <>
-              <option value="required">
-                {t("Obligatoires manquantes", "Missing required")}
-              </option>
-              <option value="missing">{t("À compléter", "Incomplete")}</option>
-            </>
-          )}
-          <option value="review">{t("Non vérifiées", "Unverified")}</option>
-          <option value="locked">{t("Verrouillées", "Locked")}</option>
+          <option value="">{t("Toutes", "All")}</option>
           <option value="exceptions">Exceptions</option>
+          <option value="missing">{t("À compléter", "Incomplete")}</option>
         </select>
-        <button onClick={() => toggleAll(true)}>
+        <button onClick={() => all(true)}>
           {t("Tout déplier", "Expand all")}
         </button>
-        <button onClick={() => toggleAll(false)}>
+        <button onClick={() => all(false)}>
           {t("Tout replier", "Collapse all")}
         </button>
       </div>
-      {editing && missingRequired > 0 && (
-        <button
-          className="tech-alert"
-          onClick={() => {
-            search("");
-            select("required");
-            setFilteredFold({});
-          }}
-        >
-          {t("Obligatoires manquantes", "Missing required")} · {missingRequired}
-        </button>
-      )}
-      {!entries.some(matches) && <p>{t("Aucun résultat", "No results")}</p>}
-      {groups.map((label, i) => {
-        const rows = entries.filter(
-          ([, e]) => (applicable(e) ? e.group : 5) === i,
-        );
-        const visible = rows.filter(matches);
-        if (!visible.length) return null;
-        const open = filtering
-          ? (filteredFold[i] ?? true)
-          : (fold[i] ??
-            (i !== 5 && rows.some(([id, e]) => !missing(id) || !e.level)));
+      {[...groups].map(([id, list]) => {
+        const g = dir.dictionary.find((v) => v.id === id);
+        const open =
+          !!query ||
+          !!filter ||
+          (fold[id] ??
+            list.some(
+              (r) => r.count || r.issues.length || r.property.id === focus,
+            ));
         return (
-          <div className="tech-group" key={i}>
+          <div className="tech-group" key={id}>
             <button
               className="tech-title"
               aria-expanded={open}
-              onClick={() => {
-                if (filtering) setFilteredFold({ ...filteredFold, [i]: !open });
-                else setFold({ ...fold, [i]: !open });
-              }}
+              onClick={() => setFold({ ...fold, [id]: !open })}
             >
-              {open ? "⌄" : "›"} {label}
-              <small>{score(counted.filter(([, e]) => e.group === i))}</small>
+              {open ? "⌄" : "›"}{" "}
+              {g
+                ? label(g)
+                : id === "exceptions"
+                  ? "Exceptions"
+                  : t("Caractéristiques", "Specifications")}{" "}
+              {totals(rows.filter((r) => r.values.group === id))}
             </button>
-            {open &&
-              visible.map(([id, e]) => {
-                const disabled = e.locked || !applicable(e) || e.level === 3;
-                const field = name(e);
-                const manual = id === "span";
-                return (
-                  <React.Fragment key={id}>
-                    <div className="tech-line" id={"tech-" + id}>
-                      <button
-                        className="star"
-                        aria-label={"KPI · " + field}
-                        aria-pressed={!!e.pinned}
-                        disabled={!editing || !applicable(e) || e.level === 3}
-                        onClick={() => patch(id, { pinned: !e.pinned })}
-                      >
-                        {e.pinned ? "★" : "☆"}
-                      </button>
-                      <button
-                        className="tech-label"
-                        aria-expanded={detail === id}
-                        onClick={() => show(detail === id ? "" : id)}
-                      >
-                        {field}
-                        {manual ? " ƒx" : ""}
-                        {e.locked ? " 🔒" : e.verified ? " ✓" : ""}
-                      </button>
-                      <div className="tech-value">
-                        {!editing || disabled || manual ? (
-                          <b>{formatted(id, s, t, kilo)}</b>
-                        ) : id === "active" ? (
-                          <select
-                            aria-label={field}
-                            value={e.value}
-                            onChange={(ev) => edit(id, ev.target.value)}
-                          >
-                            <option value="">—</option>
-                            <option value="yes">{t("Oui", "Yes")}</option>
-                            <option value="no">{t("Non", "No")}</option>
-                          </select>
-                        ) : (
-                          <>
-                            <input
-                              aria-label={
-                                field + (e.unit ? " (" + e.unit + ")" : "")
-                              }
-                              type={
-                                id === "impedance" || !e.unit
-                                  ? "text"
-                                  : "number"
-                              }
-                              min="0"
-                              value={e.value}
-                              onChange={(ev) => edit(id, ev.target.value)}
-                            />
-                            {i === 3 ? (
-                              <select
-                                aria-label={t(
-                                  "Type de connecteur",
-                                  "Connector type",
-                                )}
-                                value={e.unit}
-                                onChange={(ev) =>
-                                  patch(id, {
-                                    unit: ev.target.value,
-                                    verified: false,
-                                  })
-                                }
-                              >
-                                <option>SpeakON</option>
-                                <option>XLR</option>
-                                <option>Jack</option>
-                              </select>
-                            ) : (
-                              e.unit
-                            )}
-                          </>
-                        )}
-                      </div>
-                      <small>
-                        {!applicable(e)
-                          ? e.excluded
-                            ? t("Exclue", "Excluded")
-                            : t("Hors nomenclature", "Unlisted")
-                          : levels[e.level]}
-                      </small>
-                      <button
-                        aria-label={t("Détail", "Details") + " · " + field}
-                        aria-expanded={detail === id}
-                        onClick={() => show(detail === id ? "" : id)}
-                      >
-                        {detail === id ? "−" : "+"}
-                      </button>
-                    </div>
-                    {detail === id && (
-                      <div className="tech-panel">
-                        <b>
-                          {t(
-                            "Sources et vérification",
-                            "Sources and verification",
-                          )}
-                        </b>
-                        <small>
-                          {e.direct
-                            ? t("Ajout à l’article", "Article addition")
-                            : family}{" "}
-                          ·{" "}
-                          {e.verified
-                            ? t("Vérifiée", "Verified")
-                            : t("Non vérifiée", "Unverified")}
-                        </small>
-                        {editing && e.locked && (
-                          <input
-                            placeholder={t(
-                              "Motif de déverrouillage obligatoire",
-                              "Unlock reason required",
-                            )}
-                            aria-label={t(
-                              "Motif de déverrouillage",
-                              "Unlock reason",
-                            )}
-                            value={e.unlockReason || ""}
-                            onChange={(ev) =>
-                              patch(id, { unlockReason: ev.target.value })
-                            }
-                          />
-                        )}
-                        {manual && (
-                          <div>
-                            {t(
-                              "Fréquence haute − fréquence basse",
-                              "Upper − lower frequency",
-                            )}{" "}
-                            = {span(s) || "—"} Hz{" "}
-                            {editing && (
-                              <label>
-                                {t(
-                                  "Surcharge manuelle (Hz)",
-                                  "Manual override (Hz)",
-                                )}
-                                <input
-                                  type="number"
-                                  disabled={disabled}
-                                  value={e.value}
-                                  onChange={(ev) => edit(id, ev.target.value)}
-                                />
-                              </label>
-                            )}
-                          </div>
-                        )}
-                        {manual && editing && e.value && (
-                          <div className="tech-tools">
-                            <input
-                              aria-label={t(
-                                "Motif de surcharge",
-                                "Override reason",
-                              )}
-                              value={e.reason || ""}
-                              placeholder={t(
-                                "Motif de surcharge obligatoire",
-                                "Override reason required",
-                              )}
-                              onChange={(ev) =>
-                                patch(id, { reason: ev.target.value })
-                              }
-                            />
-                            <button
-                              disabled={disabled}
-                              onClick={() => edit(id, "")}
-                            >
-                              {t("Revenir au calcul", "Use calculation")}
-                            </button>
-                          </div>
-                        )}
-                        <div className="tech-tools">
-                          <input
-                            aria-label={t("Justificatif", "Evidence")}
-                            readOnly={!editing}
-                            placeholder={t(
-                              "Document, page ou URL",
-                              "Document, page or URL",
-                            )}
-                            value={e.source || ""}
-                            onChange={(ev) =>
-                              patch(id, {
-                                source: ev.target.value,
-                                verified: false,
-                              })
-                            }
-                          />
-                          <select
-                            aria-label={t("Confiance", "Confidence")}
-                            disabled={!editing}
-                            value={e.confidence || 0}
-                            onChange={(ev) =>
-                              patch(id, { confidence: +ev.target.value })
-                            }
-                          >
-                            {[
-                              t("Non évaluée", "Unrated"),
-                              t("Faible", "Low"),
-                              t("Moyenne", "Medium"),
-                              t("Élevée", "High"),
-                            ].map((x, j) => (
-                              <option key={j} value={j}>
-                                {x}
-                              </option>
-                            ))}
-                          </select>
-                          {editing && (
-                            <>
-                              <button
-                                disabled={missing(id) || !applicable(e)}
-                                onClick={() =>
-                                  patch(id, { verified: !e.verified })
-                                }
-                              >
-                                {e.verified
-                                  ? t("À revoir", "Review")
-                                  : t("Vérifier", "Verify")}
-                              </button>
-                              <button
-                                disabled={e.locked && !e.unlockReason?.trim()}
-                                onClick={() =>
-                                  patch(id, {
-                                    locked: !e.locked,
-                                    unlockReason: e.locked
-                                      ? e.unlockReason
-                                      : "",
-                                  })
-                                }
-                              >
-                                {e.locked
-                                  ? t("Déverrouiller", "Unlock")
-                                  : t("Verrouiller", "Lock")}
-                              </button>
-                            </>
-                          )}
-                        </div>
-                        {editing && (
-                          <div className="tech-tools">
-                            {i !== 5 && (
-                              <select
-                                aria-label={t("Exigence", "Requirement")}
-                                disabled={e.locked}
-                                value={e.level}
-                                onChange={(ev) =>
-                                  patch(id, { level: +ev.target.value })
-                                }
-                              >
-                                {levels.map((x, j) => (
-                                  <option key={j} value={j}>
-                                    {x}
-                                  </option>
-                                ))}
-                              </select>
-                            )}
-                            {id !== "impedance" && (
-                              <button
-                                disabled={e.locked}
-                                onClick={() =>
-                                  patch(
-                                    id,
-                                    e.group === 5
-                                      ? { direct: true, group: 2 }
-                                      : { excluded: !e.excluded },
-                                  )
-                                }
-                              >
-                                {e.group === 5
-                                  ? t("Ajouter à l’article", "Add to article")
-                                  : e.excluded
-                                    ? t("Réintégrer", "Reinstate")
-                                    : t("Exclure", "Exclude")}
-                              </button>
-                            )}
-                            {i === 3 && id !== "port" && (
-                              <button
-                                disabled={disabled}
-                                onClick={() => {
-                                  const next = { ...s };
-                                  delete next[id];
-                                  change(next);
-                                }}
-                              >
-                                {t("Retirer", "Remove")}
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            {open && i === 0 && !editing && (
-              <button onClick={() => scale(!kilo)}>Hz ⇄ kHz</button>
-            )}
-            {open && i === 3 && editing && (
-              <button onClick={addPort}>
-                + {t("Ajouter un connecteur", "Add connector")}
-              </button>
-            )}
+            {open && list.map(property)}
           </div>
         );
       })}
-      {editing && !s.color && (
-        <button
-          onClick={() => {
-            change({
-              ...s,
-              color: {
-                group: 4,
-                name: ["Couleur", "Colour"],
-                value: "",
-                unit: "",
-                level: 2,
-                direct: true,
-              },
-            });
-            setFold({ ...fold, 4: true });
-            select("");
-            search("");
-          }}
-        >
-          + {t("Ajouter une propriété", "Add property")} ·{" "}
-          {t("Couleur", "Colour")}
+    </div>
+  );
+}
+function Impedance({
+  units,
+  e,
+  t,
+  field,
+  change,
+}: {
+  units: Unit[];
+  e: Entry;
+  t: Translate;
+  field: string;
+  change: (part: Partial<Entry>) => void;
+}) {
+  const ref = units.find((u) => u.code === "ohm" && u.standard)!;
+  const list = units.filter((u) => u.quantity === ref.quantity);
+  const source = list.find((u) => u.id === e.input?.unitId) ?? ref;
+  const [selected, select] = useState(source.id);
+  const target = list.find((u) => u.id === selected) ?? ref;
+  const text = e.input?.text ?? e.value;
+  let displayed = text,
+    invalid = false;
+  if (text) {
+    try {
+      const converted = convert(text, source, target);
+      if (target !== source)
+        displayed = formatNumber(
+          converted,
+          t("fr", "en") === "fr" ? "fr" : "en",
+          12,
+        );
+    } catch {
+      invalid = true;
+    }
+  }
+  function enter(raw: string) {
+    let value = "";
+    if (raw.trim()) {
+      try {
+        value = String(referenceNumber(raw, target));
+      } catch {
+        value = "NaN";
+      }
+    }
+    change({
+      value,
+      input: value ? { text: raw, unitId: target.id } : undefined,
+      ...(e.meta?.verification === "verified"
+        ? { meta: { ...e.meta, verification: "review" } }
+        : {}),
+    });
+  }
+  return (
+    <div className="impedance-input">
+      <input
+        aria-label={field + " (" + target.symbol + ")"}
+        value={displayed}
+        onChange={(ev) => enter(ev.target.value)}
+      />
+      <select
+        disabled={invalid}
+        aria-label={t("Unité d’impédance", "Impedance unit")}
+        value={target.id}
+        onChange={(ev) => select(ev.target.value)}
+      >
+        {list.map((u) => (
+          <option key={u.id} value={u.id}>
+            {u.symbol}
+          </option>
+        ))}
+      </select>
+      {target !== source && text && (
+        <button type="button" onClick={() => enter(text)}>
+          {t("Corriger l’unité", "Correct unit")} · {text} {target.symbol}
         </button>
       )}
     </div>

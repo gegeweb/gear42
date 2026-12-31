@@ -1,6 +1,24 @@
+import { supplierFile } from "./supplier";
+import { chooseImage } from "./choose-image";
+import {
+  internalSheet,
+  sheetHTML,
+  publishable,
+  type SheetRequest,
+} from "./internal-sheet";
+import { exportSheet } from "./internal-pdf";
 import { mergeSession } from "./history";
 import { app, BrowserWindow, Menu, ipcMain, dialog, screen } from "electron";
 import { join } from "node:path";
+import { basename } from "node:path";
+import {
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  unlinkSync,
+  statSync,
+} from "node:fs";
+import { randomUUID } from "node:crypto";
 import { SQLite } from "./sqlite";
 import { Service, Locale, DemoState, WindowState } from "./service";
 app.setName("Gear42");
@@ -90,7 +108,13 @@ app.whenReady().then(() => {
   const sessions = new Map<string, { version: number; demo: DemoState }>();
   const sheets = new Map<
     Electron.WebContents,
-    { win: BrowserWindow; db: SQLite; article: string; catalog: string }
+    {
+      win: BrowserWindow;
+      db: SQLite;
+      article: string;
+      enrich?: boolean;
+      catalog: string;
+    }
   >();
   let active = "",
     quitting = false;
@@ -137,7 +161,129 @@ app.whenReady().then(() => {
   }
   ipcMain.handle("current", (e) => {
     const sheet = sheetFor(e);
-    return state(sheet.db, sheet.article);
+    return { ...state(sheet.db, sheet.article), enrich: sheet.enrich };
+  });
+  ipcMain.handle("supplierFile", async (e) => {
+    const sheet = sheetFor(e);
+    const result = await dialog.showOpenDialog(sheet.win, {
+      properties: ["openFile"],
+      filters: [
+        {
+          name: "PDF / TXT / CSV / TSV",
+          extensions: ["pdf", "txt", "csv", "tsv"],
+        },
+      ],
+    });
+    if (!result.canceled) {
+      sheetFor(e);
+      return supplierFile(result.filePaths[0]);
+    }
+  });
+  ipcMain.handle("chooseImage", async (e) => {
+    const sheet = sheetFor(e);
+    const choice = await chooseImage(sheet.win);
+    if (choice) return sheetFor(e).db.stage(choice.file, choice.source);
+  });
+  ipcMain.handle("chooseCsv", async (e) => {
+    if (e.senderFrame !== page.mainFrame || !active) throw Error("Forbidden");
+    const result = await dialog.showOpenDialog(win, {
+      properties: ["openFile"],
+      filters: [{ name: "CSV UTF-8", extensions: ["csv"] }],
+    });
+    if (result.canceled) return;
+    if (statSync(result.filePaths[0]).size > 16 * 1024 * 1024)
+      throw Error("CSV exceeds 16 MiB");
+    const source = new TextDecoder("utf-8", { fatal: true }).decode(
+      readFileSync(result.filePaths[0]),
+    );
+    return {
+      name: basename(result.filePaths[0]),
+      source,
+    };
+  });
+  ipcMain.handle("saveCsv", async (e, content: string) => {
+    if (
+      e.senderFrame !== page.mainFrame ||
+      !active ||
+      typeof content !== "string"
+    )
+      throw Error("Forbidden");
+    const result = await dialog.showSaveDialog(win, {
+      defaultPath: "gear42-catalog.csv",
+      filters: [{ name: "CSV UTF-8", extensions: ["csv"] }],
+    });
+    if (result.canceled || !result.filePath) return false;
+    const temporary = result.filePath + "." + randomUUID() + ".tmp";
+    try {
+      writeFileSync(temporary, "\uFEFF" + content, {
+        encoding: "utf8",
+        flag: "wx",
+      });
+      renameSync(temporary, result.filePath);
+      return true;
+    } catch (error) {
+      try {
+        unlinkSync(temporary);
+      } catch {}
+      throw error;
+    }
+  });
+  const printing = new Set<BrowserWindow>();
+  ipcMain.handle("internalPDF", async (e, request: SheetRequest) => {
+    const sheet = sheetFor(e);
+    if (printing.has(sheet.win)) return "failed";
+    printing.add(sheet.win);
+    const { db, article, win } = sheet;
+    let attempt = "",
+      html = "";
+    const read = () => {
+      const c = db.read(),
+        s = internalSheet(c, article, request, (p) => db.preview(p));
+      const pub = request.publication;
+      if (pub) {
+        if (
+          (s.image
+            ? c.articles.find((a) => a.id === article)?.image?.id
+            : "") !== pub.imageId
+        )
+          throw Error("Stale sheet");
+        if (!publishable(s, pub)) throw Error("Blocked");
+      }
+      return s;
+    };
+    try {
+      attempt = db.startGeneration(article, request);
+      const result = await exportSheet(
+        win,
+        () => {
+          const s = read();
+          html = sheetHTML(s);
+          return s;
+        },
+        (tmp, path, original) =>
+          db.finishGeneration(attempt, tmp, path, original, () =>
+            sheetHTML(read()),
+          ),
+      );
+      if (result === "cancelled") db.generationResult(attempt, result, html);
+      return result;
+    } catch (error) {
+      const result =
+        error instanceof Error && error.message === "Stale sheet"
+          ? "stale"
+          : error instanceof Error && error.message === "Blocked"
+            ? "blocked"
+            : "failed";
+      if (attempt) db.generationResult(attempt, result, html);
+      return result;
+    } finally {
+      printing.delete(win);
+      if (win.isDestroyed()) db.close();
+    }
+  });
+  ipcMain.handle("generations", (e) => {
+    const { db, article } = sheetFor(e);
+    return db.generations(article);
   });
   ipcMain.handle("history", (e) => {
     const sheet = sheetFor(e);
@@ -190,7 +336,7 @@ app.whenReady().then(() => {
     notify(state(repo));
     return result;
   });
-  ipcMain.handle("showArticle", (e, article: string) => {
+  ipcMain.handle("showArticle", (e, article: string, enrich = false) => {
     if (
       e.senderFrame !== page.mainFrame ||
       !active ||
@@ -202,6 +348,11 @@ app.whenReady().then(() => {
         if (sheet.win.isMinimized()) sheet.win.restore();
         sheet.win.show();
         sheet.win.focus();
+        if (enrich)
+          sheet.win.webContents.send("state", {
+            ...state(sheet.db, article),
+            enrich: true,
+          });
         return;
       }
     const db = new SQLite(root);
@@ -219,13 +370,13 @@ app.whenReady().then(() => {
       y:
         area.y + Math.max(0, Math.floor((area.height - height) / 2) + step / 2),
     });
-    sheets.set(sender, { win: child, db, article, catalog: active });
+    sheets.set(sender, { win: child, db, article, enrich, catalog: active });
     guard(child, db);
     child.on("closed", () => {
       sheets.delete(sender);
       if (!quitting && !sheets.size && !win.isDestroyed() && !win.isVisible())
         win.show();
-      db.close();
+      if (!printing.has(child)) db.close();
     });
     child.loadFile(file, { hash: "article" });
   });
@@ -235,10 +386,23 @@ app.whenReady().then(() => {
     "open",
     "preferences",
     "manage",
+    "exportCsv",
+    "templateCsv",
+    "previewCsv",
+    "importCsv",
   ] as const) {
     ipcMain.handle(key, (e, ...args) => {
+      if (key === "manage" && e.senderFrame !== page.mainFrame) {
+        const { db } = sheetFor(e);
+        const edit = args[0];
+        if (edit?.section !== "dictionary") throw Error("Forbidden");
+        const result = new Service(db).manage({ ...edit, fromSheet: true });
+        notify(state(db));
+        return result;
+      }
       if (e.senderFrame !== page.mainFrame) throw Error("Forbidden");
       const result = Reflect.apply(service[key], service, args);
+      if (key === "importCsv") notify(state(repo), e.sender);
       if (result.locale) {
         active = result.id;
         if (result.locale !== locale) menu(result.locale);

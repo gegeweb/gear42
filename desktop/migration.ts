@@ -1,6 +1,9 @@
+import { seedAnswers } from "./answer-store";
+import { seedUnits } from "./unit-store";
 import { seedPresentation } from "./presentation-store";
 import { DatabaseSync as DB } from "node:sqlite";
-import { randomUUID } from "node:crypto";
+import { fieldIds } from "./presentation";
+import { createHash, randomUUID } from "node:crypto";
 import {
   copyFileSync,
   cpSync,
@@ -31,6 +34,206 @@ const ddl = readFileSync(
   join(__dirname, "../../docs/sql/catalog-v3.sql"),
   "utf8",
 );
+const delta = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v3-v4.sql"),
+  "utf8",
+);
+
+const dictionaryDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v4-v5.sql"),
+  "utf8",
+);
+function installTechnical(db: DB) {
+  db.function("new_uuid", () => randomUUID());
+  db.exec(delta);
+}
+
+function structure(db: DB) {
+  return db
+    .prepare(
+      "SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name",
+    )
+    .all();
+}
+const measuresDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v5-v6.sql"),
+  "utf8",
+);
+const rulesDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v6-v7.sql"),
+  "utf8",
+);
+const pdfDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v9-v10.sql"),
+  "utf8",
+);
+const imageDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v8-v9.sql"),
+  "utf8",
+);
+const answersDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v7-v8.sql"),
+  "utf8",
+);
+function installUnits(db: DB) {
+  db.exec(measuresDDL);
+  seedUnits(db);
+}
+function referenceSchemas() {
+  const db = new DB(":memory:");
+  try {
+    db.exec(ddl);
+    const v3 = structure(db);
+    db.exec("BEGIN IMMEDIATE");
+    installTechnical(db);
+    db.exec("COMMIT");
+    const v4 = structure(db);
+    db.exec(dictionaryDDL);
+    const v5 = structure(db);
+    db.exec(measuresDDL);
+    const v6 = structure(db);
+    db.exec(rulesDDL);
+    const v7 = structure(db);
+    db.exec(answersDDL);
+    const v8 = structure(db);
+    db.exec(imageDDL);
+    const v9 = structure(db);
+    db.exec(pdfDDL);
+    return { v3, v4, v5, v6, v7, v8, v9, v10: structure(db) };
+  } finally {
+    db.close();
+  }
+}
+const schemas = referenceSchemas();
+
+function validateStructure(db: DB, v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10) {
+  check(db);
+  equal(structure(db), schemas[`v${v}`]);
+  if (!db.prepare("SELECT 1 FROM catalog WHERE singleton=1").get())
+    throw Error("Missing catalog");
+  if (v >= 6) {
+    if (
+      db
+        .prepare(
+          `SELECT 1 FROM unit u LEFT JOIN unit_scale s ON s.unit_id=u.id WHERE s.unit_id IS NULL LIMIT 1`,
+        )
+        .get()
+    )
+      throw Error("Missing unit scale");
+    if (
+      db
+        .prepare(
+          `SELECT 1 FROM property_version p LEFT JOIN numeric_policy n USING(property_id,version)
+     WHERE p.kind IN ('integer','decimal') AND n.property_id IS NULL LIMIT 1`,
+        )
+        .get()
+    )
+      throw Error("Missing numeric policy");
+  }
+  if (v >= 4) {
+    if (
+      db
+        .prepare(
+          `SELECT 1 FROM property_occurrence o LEFT JOIN article_impedance i ON i.occurrence_id=o.id
+      WHERE o.property_id=? AND i.cell_id IS NULL LIMIT 1`,
+        )
+        .get(fieldIds.impedance)
+    )
+      throw Error("Incomplete impedance");
+    equal(
+      db
+        .prepare(
+          `SELECT p.id,p.storage,u.code,c.factor,c.offset FROM technical_property p
+      JOIN property_unit pu ON pu.property_id=p.id AND pu.version=1
+      JOIN unit u ON u.id=pu.unit_id JOIN unit_conversion c ON c.unit_id=u.id AND c.version=1
+      WHERE p.id IN (?,?) AND u.id=(SELECT reference_unit FROM quantity WHERE id=u.quantity_id) ORDER BY u.code`,
+        )
+        .all(fieldIds.impedance, fieldIds.net_kg)
+        .map(Object.values),
+      [
+        [fieldIds.net_kg, "net_kg", "kg", 1, 0],
+        [fieldIds.impedance, "technical", "ohm", 1, 0],
+      ],
+    );
+  }
+}
+
+// Compare every legacy table, including raw journal and multilingual documents.
+type Inventory = { digest: string; counts: Record<string, number> };
+function inventory(
+  db: DB,
+  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10,
+  from: 3 | 4 | 5 | 6 | 7 | 8 | 9,
+  previous?: Inventory,
+): Inventory {
+  const counts: Record<string, number> = {};
+  validateStructure(db, v);
+  const hash = createHash("sha256");
+  for (const { type, name } of schemas[`v${from}`]) {
+    if (type !== "table") continue;
+    const sql =
+      name === "article_measure" && v === 10 && from === 3
+        ? "SELECT m.article_id,i.impedance_ohm,m.net_kg,m.width_mm,m.height_mm,m.depth_mm,m.distributed_reason FROM article_measure m LEFT JOIN article_impedance i ON i.article_id=m.article_id ORDER BY m.rowid"
+        : 'SELECT * FROM "' + name + '" ORDER BY rowid';
+    hash.update(String(name));
+    const key = String(name);
+    // New reference units append rows. Compare the entire original prefix.
+    const expanded = [
+      "quantity",
+      "quantity_label",
+      "unit",
+      "unit_label",
+      "unit_conversion",
+    ].includes(key);
+    const limit = expanded && previous ? " LIMIT " + previous.counts[key] : "";
+    counts[key] = 0;
+    for (const row of db.prepare(sql + limit).iterate()) {
+      counts[key]++;
+      if (name === "image_asset") {
+        const { thumbnail, preview, ...attributes } = row;
+        hash.update(JSON.stringify(attributes));
+        for (const blob of [thumbnail, preview]) {
+          if (!(blob instanceof Uint8Array)) throw Error("Invalid image data");
+          hash.update(String(blob.length) + ":");
+          hash.update(blob);
+        }
+      } else hash.update(JSON.stringify(row));
+    }
+  }
+  for (const name of ["family", "article"]) {
+    for (const { id } of db.prepare("SELECT id FROM " + name).iterate())
+      if (
+        typeof id !== "string" ||
+        !/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)
+      )
+        throw Error("Invalid " + name + " UUID");
+  }
+  return { digest: hash.digest("hex"), counts };
+}
+
+function migrateDictionary(
+  db: DB,
+  baseline: Inventory,
+  from: 3 | 4 | 5 | 6 | 7 | 8 | 9,
+) {
+  db.exec(
+    "PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON; BEGIN IMMEDIATE",
+  );
+  try {
+    if (from === 3) installTechnical(db);
+    if (from < 5) db.exec(dictionaryDDL);
+    if (from < 6) installUnits(db);
+    if (from < 7) db.exec(rulesDDL);
+    if (from < 8) db.exec(answersDDL);
+    if (from < 9) db.exec(imageDDL);
+    db.exec(pdfDDL);
+    equal(inventory(db, 10, from, baseline), baseline);
+    db.exec("PRAGMA user_version=10; COMMIT");
+  } catch (error) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw error;
+  }
+}
 export function addDetails(db: DB) {
   db.exec(`ALTER TABLE article ADD COLUMN description TEXT NOT NULL DEFAULT '';
  ALTER TABLE article ADD COLUMN impedance REAL CHECK(impedance>=0);
@@ -273,10 +476,19 @@ export function populate(db: DB, src: DB, demo = false) {
         "INSERT INTO external_ref SELECT ?,id,?,'004587',NULL,NULL,'active' FROM article WHERE internal_ref=1",
       ).run(randomUUID(), sourceId);
     }
+    installTechnical(db);
+    db.exec(dictionaryDDL);
+    installUnits(db);
+    db.exec(rulesDDL);
+    db.exec(answersDDL);
+    db.exec(imageDDL);
+    db.exec(pdfDDL);
+    if (demo) seedAnswers(db, String(s.rows[0].id));
     for (const a of articles(db))
       record(db, a, batch, demo ? "create" : "migration");
     verify(db, s, demo);
-    db.exec("PRAGMA user_version=3; COMMIT");
+    validateStructure(db, 10);
+    db.exec("PRAGMA user_version=10; COMMIT");
     return s;
   } catch (error) {
     db.exec("ROLLBACK");
@@ -301,13 +513,21 @@ export function upgrade(path: string) {
     throw Error("Unsupported catalog link");
   const v = inspect(path, (db) => {
     const n = version(db);
-    if (n === 3) {
-      check(db);
-      db.prepare("SELECT code FROM article_directory LIMIT 1").get();
-    } else source(db);
+    if (
+      n === 3 ||
+      n === 4 ||
+      n === 5 ||
+      n === 6 ||
+      n === 7 ||
+      n === 8 ||
+      n === 9 ||
+      n === 10
+    )
+      validateStructure(db, n);
+    else source(db);
     return n;
   });
-  if (v === 3) return;
+  if (v === 10) return;
   const dir = dirname(path);
   const fs = statfsSync(dir);
   if (fs.bavail * fs.bsize < size(dir) + statSync(path).size * 4 + 1048576)
@@ -329,32 +549,94 @@ export function upgrade(path: string) {
       throw Error("Catalog busy");
     lock.exec("BEGIN EXCLUSIVE");
     if (version(lock) !== v) throw Error("Catalog changed");
-    const baseline = source(lock);
+    const snapshot = (db: DB) =>
+      v === 3 || v === 4 || v === 5 || v === 6 || v === 7 || v === 8 || v === 9
+        ? inventory(db, v, v)
+        : source(db);
+    const baseline = snapshot(lock);
     cpSync(dir, backup, { recursive: true });
     const saved = join(backup, basename(path));
-    equal(inspect(saved, source), baseline);
-    copyFileSync(saved, clone);
-    const src = new DB(clone);
-    let data: Source;
-    try {
-      if (v === 1) {
-        src.exec("BEGIN IMMEDIATE");
-        addDetails(src);
-        src.exec("COMMIT");
-      }
+    equal(inspect(saved, snapshot), baseline);
+    let converted: Source | undefined;
+    if ("digest" in baseline) {
+      copyFileSync(saved, candidate);
       const db = new DB(candidate);
       try {
-        data = populate(db, src);
+        migrateDictionary(
+          db,
+          baseline,
+          v === 9
+            ? 9
+            : v === 8
+              ? 8
+              : v === 7
+                ? 7
+                : v === 6
+                  ? 6
+                  : v === 5
+                    ? 5
+                    : v === 4
+                      ? 4
+                      : 3,
+        );
       } finally {
         db.close();
       }
-    } finally {
-      src.close();
+    } else {
+      copyFileSync(saved, clone);
+      const src = new DB(clone);
+      try {
+        if (v === 1) {
+          src.exec("BEGIN IMMEDIATE");
+          addDetails(src);
+          src.exec("COMMIT");
+        }
+        const db = new DB(candidate);
+        try {
+          converted = populate(db, src);
+        } finally {
+          db.close();
+        }
+      } finally {
+        src.close();
+      }
     }
     const validate = (db: DB) => {
-      equal(version(db), 3);
-      verify(db, data);
+      equal(version(db), 10);
+      if ("digest" in baseline) {
+        equal(
+          inventory(
+            db,
+            10,
+            v === 9
+              ? 9
+              : v === 8
+                ? 8
+                : v === 7
+                  ? 7
+                  : v === 6
+                    ? 6
+                    : v === 5
+                      ? 5
+                      : v === 4
+                        ? 4
+                        : 3,
+            baseline,
+          ),
+          baseline,
+        );
+        articles(db);
+      } else {
+        validateStructure(db, 10);
+        if (!converted) throw Error("Missing legacy snapshot");
+        verify(db, converted);
+      }
     };
+    const counts = lock
+      .prepare(
+        "SELECT (SELECT count(*) FROM article) articles,(SELECT count(*) FROM family) families",
+      )
+      .get()!;
     inspect(candidate, validate);
     linkSync(path, original);
     writeFileSync(marker, work, { flag: "wx", flush: true });
@@ -365,9 +647,8 @@ export function upgrade(path: string) {
         join(work, "report.json"),
         JSON.stringify({
           from: v,
-          to: 3,
-          articles: data.rows.length,
-          families: data.tree.length,
+          to: 10,
+          ...counts,
           verified: true,
         }),
       );
@@ -375,7 +656,7 @@ export function upgrade(path: string) {
     } catch (error) {
       if (!existsSync(candidate)) renameSync(original, path);
       lock.exec("ROLLBACK");
-      equal(inspect(path, source), baseline);
+      equal(inspect(path, snapshot), baseline);
       unlinkSync(marker);
       throw error;
     }

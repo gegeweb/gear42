@@ -131,6 +131,7 @@ test("duplicate copies selected groups, leaves identifiers behind and isolates l
   assert.deepEqual(item.presentation.detail.fr, p.detail.fr);
   assert.equal(item.presentation.uses[0].id, p.uses[0].id);
   assert.notEqual(item.presentation.uses.at(-1).id, p.uses.at(-1).id);
+  assert.equal(item.impedance, 8);
   assert.deepEqual(item.physical, first.physical);
   assert.equal(repo.history(item.id).length, 1);
   assert.equal(repo.history(item.id)[0].origin, "duplicate");

@@ -1,3 +1,6 @@
+import { copyRow } from "./answers";
+import { writeAnswers } from "./answer-store";
+import { writeImpedance } from "./technical-store";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync as DB } from "node:sqlite";
 import type { ArticleAction, NewArticle } from "./service";
@@ -93,9 +96,39 @@ function create(db: DB, request: NewArticle, batch: string) {
       request.kind !== 4 &&
       source.identification.kind !== 4
     ) {
+      writeImpedance(db, id, source.impedance, source.impedanceInput);
       db.prepare(
-        "INSERT INTO article_measure(article_id,impedance_ohm,net_kg,width_mm,height_mm,depth_mm,distributed_reason) SELECT ?,impedance_ohm,net_kg,width_mm,height_mm,depth_mm,CASE WHEN ?=3 THEN distributed_reason END FROM article_measure WHERE article_id=?",
+        "INSERT INTO article_measure(article_id,net_kg,width_mm,height_mm,depth_mm,distributed_reason) SELECT ?,net_kg,width_mm,height_mm,depth_mm,CASE WHEN ?=3 THEN distributed_reason END FROM article_measure WHERE article_id=?",
       ).run(id, request.kind, source.id);
+    }
+    const occurrences = new Map<string, string>();
+    if (copy.includes("technical")) {
+      writeAnswers(
+        db,
+        id,
+        (source.answers ?? []).map((r) => {
+          const row = copyRow(r, randomUUID);
+          occurrences.set(r.id, row.id);
+          return row;
+        }),
+      );
+      for (const rule of db
+        .prepare("SELECT * FROM property_rule WHERE article_id=?")
+        .all(source.id)) {
+        const key = randomUUID();
+        db.prepare("INSERT INTO property_rule VALUES(?,?,NULL,?,?)").run(
+          key,
+          rule.property_id,
+          id,
+          rule.mode,
+        );
+        db.prepare(
+          "INSERT INTO rule_setting SELECT ?,property_id,version,setting,reset,group_id,unit_id,requirement,position,kpi FROM rule_setting WHERE rule_id=?",
+        ).run(key, rule.id);
+        db.prepare(
+          "INSERT INTO rule_limits SELECT ?,minimum,maximum,unlimited,reinstated_family FROM rule_limits WHERE rule_id=?",
+        ).run(key, rule.id);
+      }
     }
     const old = source.presentation;
     if (
@@ -113,6 +146,17 @@ function create(db: DB, request: NewArticle, batch: string) {
           bind: !!old[key].en,
         });
       }
+    if (copy.includes("detail") && occurrences.size) {
+      for (const lang of ["fr", "en"] as const) {
+        const doc = value.detail[lang];
+        if (doc)
+          value.detail[lang] = JSON.parse(
+            JSON.stringify(doc, (key, v) =>
+              key === "selection" ? (occurrences.get(v) ?? v) : v,
+            ),
+          );
+      }
+    }
     if (copy.includes("note")) value.note = old.note;
     if (copy.includes("uses"))
       value.uses = old.uses.map((u) =>
@@ -140,12 +184,16 @@ function create(db: DB, request: NewArticle, batch: string) {
     undefined,
     undefined,
     request.automatic,
-    { duplicate: request.source },
+    { duplicate: request.source, csvBatchId: request.csvBatchId },
   );
   return id;
 }
-export function applyArticleAction(db: DB, action: ArticleAction) {
-  db.exec("BEGIN IMMEDIATE");
+export function applyArticleAction(
+  db: DB,
+  action: ArticleAction,
+  externalTransaction = false,
+) {
+  if (!externalTransaction) db.exec("BEGIN IMMEDIATE");
   try {
     const batch = randomUUID();
     let created: string | undefined;
@@ -177,10 +225,10 @@ export function applyArticleAction(db: DB, action: ArticleAction) {
         );
       }
     }
-    db.exec("COMMIT");
+    if (!externalTransaction) db.exec("COMMIT");
     return created;
   } catch (error) {
-    db.exec("ROLLBACK");
+    if (!externalTransaction && db.isTransaction) db.exec("ROLLBACK");
     throw error;
   }
 }

@@ -1,3 +1,5 @@
+import { renderPhoto, url, type Asset } from "./image-store";
+import type { Photo } from "./service";
 import { search, rebuildSearch } from "./search-sqlite";
 import type { SearchQuery } from "./search";
 import { applyArticleAction } from "./catalog-items";
@@ -9,7 +11,8 @@ import type { Edit } from "./directory";
 import { upgrade, populate, addDetails } from "./migration";
 import { articles, families, save } from "./identification";
 import { DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
+import { renameSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Details, Repository, Snapshot, Locale, Theme } from "./service";
@@ -54,6 +57,7 @@ function migrate(db: DatabaseSync, name: string) {
 export class SQLite implements Repository {
   private db?: DatabaseSync;
   private id = "";
+  private transactionDepth = 0;
   constructor(private root: string) {
     mkdirSync(root, { recursive: true });
   }
@@ -104,9 +108,43 @@ export class SQLite implements Repository {
     this.db = db;
     this.id = id;
   }
+  private verified = new Map<string, string>();
+  private pending?: Asset;
+  private get mediaDir() {
+    return join(this.root, this.id, "media");
+  }
+  stage(file: Asset, source: string) {
+    this.pending = file;
+    return {
+      photo: {
+        id: file.id,
+        hash: file.hash,
+        source,
+        credit: "",
+        rights: "unknown" as const,
+      },
+      thumbnail: url(file.thumbnail),
+    };
+  }
+  preview(p: Photo) {
+    return renderPhoto(this.db!, this.mediaDir, p, "preview");
+  }
   read() {
     const db = this.db!;
     const dir = directory(db);
+    const items = articles(db),
+      thumbnails: Record<string, string> = {};
+    for (const a of items)
+      if (a.image) {
+        const thumb = renderPhoto(
+          db,
+          this.mediaDir,
+          a.image,
+          "thumbnail",
+          this.verified,
+        );
+        if (thumb) thumbnails[a.image.id] = thumb;
+      }
     return {
       nextReference: String(
         db.prepare("SELECT next_ref FROM catalog").get()!.next_ref,
@@ -117,7 +155,8 @@ export class SQLite implements Repository {
       id: this.id,
       ...db.prepare("SELECT name,locale,theme FROM catalog").get(),
       families: families(db),
-      articles: articles(db),
+      articles: items,
+      thumbnails,
     } as unknown as Snapshot;
   }
   search(query: SearchQuery) {
@@ -130,29 +169,126 @@ export class SQLite implements Repository {
   }
   articleAction(action: ArticleAction) {
     if (action.catalog !== this.id) throw Error("Wrong catalog");
-    return applyArticleAction(this.db!, action);
+    return applyArticleAction(this.db!, action, this.transactionDepth > 0);
+  }
+  transaction<T>(operation: () => T) {
+    const db = this.db!;
+    if (this.transactionDepth) return operation();
+    db.exec("BEGIN IMMEDIATE");
+    this.transactionDepth++;
+    try {
+      const result = operation();
+      const violation = db.prepare("PRAGMA foreign_key_check").get();
+      if (violation) {
+        const article = db
+          .prepare(
+            "SELECT id,revision,review_status FROM article WHERE rowid=?",
+          )
+          .get(violation.rowid);
+        const revisions = article
+          ? db
+              .prepare(
+                "SELECT article_id,revision,review_status,origin FROM article_revision WHERE article_id=?",
+              )
+              .all(article.id)
+          : [];
+        throw Error(
+          "CSV foreign key check failed · " +
+            JSON.stringify({ violation, article, revisions }),
+        );
+      }
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      if (db.isTransaction) db.exec("ROLLBACK");
+      throw error;
+    } finally {
+      this.transactionDepth--;
+    }
   }
   manage(edit: Edit) {
     if (edit.catalog !== this.id) throw Error("Wrong catalog");
     editDirectory(this.db!, edit);
+  }
+  generations(article: string) {
+    return this.db!.prepare(
+      "SELECT revision,lang,template,audience,created_at AS date,result FROM pdf_generation WHERE article_id=? ORDER BY rowid DESC LIMIT 20",
+    ).all(article) as unknown as import("./service").Generation[];
+  }
+  startGeneration(article: string, r: import("./internal-sheet").SheetRequest) {
+    const id = randomUUID(),
+      pub = r.publication;
+    this.db!.prepare(
+      "INSERT INTO pdf_generation VALUES(?,?,?,?,?,?,?,NULL,'started')",
+    ).run(
+      id,
+      article,
+      r.revision,
+      r.lang,
+      "A4-v1-" + (pub?.layout ?? "detail"),
+      pub ? "public" : "internal",
+      new Date().toISOString(),
+    );
+    return id;
+  }
+  generationResult(id: string, result: string, html?: string) {
+    this.db!.prepare(
+      "UPDATE pdf_generation SET result=?,digest=? WHERE id=?",
+    ).run(
+      result,
+      html ? createHash("sha256").update(html).digest("hex") : null,
+      id,
+    );
+  }
+  finishGeneration(
+    id: string,
+    temporary: string,
+    path: string,
+    html: string,
+    current: () => string,
+  ) {
+    const db = this.db!;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      if (current() !== html) throw Error("Stale sheet");
+      this.generationResult(id, "saved", html);
+      renameSync(temporary, path);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
   }
   history(id: string) {
     return history(this.db!, id);
   }
   update(id: string, data: Details) {
     const db = this.db!;
-    const write = () => save(db, id, data, () => token(db, directory(db)));
+    const write = () =>
+      save(
+        db,
+        id,
+        data,
+        () => token(db, directory(db)),
+        () => directory(db),
+        this.mediaDir,
+        this.pending,
+        this.transactionDepth > 0,
+      );
     try {
       write();
     } catch (error) {
       if ((error as { errcode?: number }).errcode !== 5) throw error;
       write();
     }
+    this.pending = undefined;
   }
   preferences(locale: Locale, theme: Theme) {
     this.db!.prepare("UPDATE catalog SET locale=?,theme=?").run(locale, theme);
   }
   close() {
+    this.pending = undefined;
+    this.verified.clear();
     this.db?.close();
     this.db = undefined;
   }

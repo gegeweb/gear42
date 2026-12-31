@@ -179,3 +179,39 @@ Les exemples en mémoire sont partagés par catalogue pendant la session. Une r�
 Le [modèle relationnel détaillé](modele-0.2.md) consolide les propositions précédentes, notamment la réservation des codes, les révisions et le stockage des traductions. Le [DDL de référence](sql/catalog-v3.sql) initialise les bases vides. L’adaptateur utilise [la migration contrôlée](migration-0.2.md) pour les catalogues existants.
 
 Le [journal et les transactions](historisation-0.2.md) utilisent la révision durable de chaque fiche. Les usages partagés contrôlent les révisions des fiches liées. Le processus principal vérifie les [conditions de validation](../desktop/validation.ts) avant enregistrement. La session ne rapproche que les exemples en mémoire. Les notifications suivent la validation de la transaction.
+
+## Cible 0.3.0 · Schémas 4 à 8
+
+Le [modèle technique](modele-0.3.md) prend le relais du schéma 3. L’adaptateur applique la même extension SQL à la création et à la migration sur copie. L’impédance relève désormais du dictionnaire. Le contrat de fiche et le format des descriptions restent compatibles avec la 0.2.
+
+Le schéma 5 ajoute l’[administration du dictionnaire](modele-0.3.md#5-administration-du-dictionnaire). Le processus principal restreint les fenêtres article à la création confirmée d’options dans les listes extensibles de leur catalogue.
+
+Le [schéma 6](modele-0.3.md#6-mesures-et-unités) conserve les coefficients exacts, contraintes numériques et saisies originales. Le [service de mesures](../desktop/measures.ts) est partagé par le dictionnaire, la fiche et les contrôles de l’adaptateur.
+
+Le [schéma 7](modele-0.3.md#7-nomenclature-et-reclassement) complète les règles de portée. Le [moteur d’héritage](../desktop/nomenclature.ts) sert à l’aperçu et au contrôle transactionnel. L’[adaptateur SQLite](../desktop/rule-store.ts) conserve séparément règles et valeurs.
+
+Le [schéma 8](modele-0.3.md#8-valeurs-et-justificatifs) étend la transaction de fiche aux occurrences, preuves et reprises ciblées. Les [contrôles et calculs](../desktop/calculations.ts) partagent leurs résultats entre la fiche, la [résolution publique](../desktop/public-values.ts) et la [recherche technique](../desktop/technical-search.ts). Seul l’[adaptateur](../desktop/answer-store.ts) écrit les réponses SQLite.
+
+## 0.4.0 · Premier PDF interne
+
+Le [service de fiche](../desktop/internal-sheet.ts) compose la révision enregistrée avec les réponses retenues. Le rendu des champs dynamiques est [commun à Présentation et au PDF](../desktop/document-render.ts). L’aperçu interne est isolé dans une iframe. La fenêtre article transmet le numéro de révision, le jeton du catalogue, la langue et les options de rendu. Le processus principal déduit le catalogue et l’article de l’émetteur autorisé.
+
+L’[adaptateur Electron](../desktop/internal-pdf.ts) choisit la destination par dialogue natif et imprime en A4 dans une fenêtre invisible sans scripts ni ressources externes. Il écrit un temporaire voisin, revérifie la fiche puis remplace la destination par renommage. Voir les [données et extensions prévues](modele-0.4.md).
+
+## 0.4.0 · Image principale
+
+Le dialogue natif est réservé à la fenêtre article. Le [décodeur isolé](../desktop/choose-image.ts) applique l’orientation EXIF et conserve les proportions. Le brouillon reçoit la vignette et les métadonnées. L’original reste en mémoire avant enregistrement. L’[adaptateur](../desktop/image-store.ts) écrit le fichier en création exclusive, synchronise ses octets avant le commit et retire le nouveau fichier sur erreur SQL. Une interruption brutale peut laisser un original orphelin. Aucun nettoyage automatique ne supprime les anciennes révisions.
+
+Le catalogue vérifie l’empreinte à la première lecture et après changement du fichier. Le PDF la revérifie avant export et utilise le rendu de 1 100 pixels au lieu de la vignette de 220 pixels. Les deux rendus JPEG sur fond blanc ne reprennent pas les métadonnées EXIF.
+
+## 0.4.0 · Enrichissement local
+
+La fenêtre article demande un dialogue natif sans transmettre de chemin. L’[adaptateur fournisseur](../desktop/supplier.ts) accepte les fichiers texte UTF-8 jusqu’à 500 000 octets ou les PDF jusqu’à 16 Mo. Le [lecteur PDF.js](../desktop/supplier-worker.mjs) travaille dans un fil dédié avec une limite de 150 pages, 500 000 caractères et 20 secondes. Le rendu reçoit le nom et le texte en mémoire. La pagination et les lignes correspondent au texte extrait. Les colonnes complexes peuvent perdre leur alignement.
+
+Le [rapprochement](../desktop/excerpt.ts) applique les règles actives de la fiche. Les symboles sont sensibles à la casse. Les ambiguïtés et les unités incompatibles ne produisent aucune valeur. Les preuves et les annonces divergentes accompagnent la décision dans le journal. Le service vérifie la présence de la preuve et le statut en attente avant validation de la transaction.
+
+## 0.4.0 · Publication individuelle
+
+Le [modèle A4](../desktop/internal-sheet.ts) sert à l’aperçu et à l’impression. Le processus principal relit les valeurs enregistrées, les contrôles techniques, les droits et les traductions. L’aperçu utilise la vignette et l’impression le rendu grand format de la même image. La confirmation des replis est réinitialisée si les options ou la révision changent.
+
+Le [service d’export](../desktop/internal-pdf.ts) écrit et synchronise un fichier temporaire voisin de la destination. L’adaptateur SQLite reprend un verrou d’écriture, recompose le rendu et compare le HTML avant renommage. Une erreur de génération préserve le fichier précédent. Le renommage et la validation SQLite sont deux opérations distinctes. En cas d’interruption entre les deux, le PDF peut être complet sans résultat final enregistré. Le journal ne modifie pas la révision article.

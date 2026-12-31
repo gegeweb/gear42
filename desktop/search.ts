@@ -1,3 +1,5 @@
+import { assess } from "./calculations";
+import { technicalMatch, type Query } from "./technical-search";
 import type { Snapshot } from "./service";
 
 export type SearchQuery = {
@@ -36,7 +38,21 @@ export function prefixEnd(prefix: string) {
   }
   return null;
 }
+export function incomplete(c: Snapshot, a: Snapshot["articles"][number]) {
+  const d = a.identification;
+  if (!d || d.kind === 4) return [];
+  return assess(c.directory, a, d.family, a.answers ?? [], {}, a.impedanceMeta)
+    .rows.filter(
+      (r) =>
+        r.state === "active" &&
+        ["required", "expected"].includes(r.values.requirement) &&
+        (!r.count || r.issues.some((i) => i !== "override")),
+    )
+    .sort((a, b) => Number(!!a.count) - Number(!!b.count));
+}
 export const emptyFilters = {
+  quality: "",
+  technical: [] as Query[],
   text: "",
   scan: false,
   format: "",
@@ -75,10 +91,17 @@ export function filterItems(
           ? !d.brandId
           : d.brandId === filters.brand)) &&
       (!filters.kind || String(d.kind) === filters.kind) &&
+      (filters.quality !== "photo" ||
+        !a.image ||
+        !catalog.thumbnails?.[a.image.id]) &&
+      (filters.quality !== "review" || d.review === 1) &&
+      (filters.quality !== "enrich" || incomplete(catalog, a).length > 0) &&
       (!filters.review || String(d.review) === filters.review) &&
       (!filters.commercial || String(d.commercial) === filters.commercial) &&
       (!filters.keyword || d.tags.includes(filters.keyword)) &&
-      (!filters.source || d.refs.some((r) => r.source === source))
+      (!filters.source || d.refs.some((r) => r.source === source)) &&
+      (!filters.technical ||
+        technicalMatch(catalog.directory, a, filters.technical))
     );
   });
   const ref = (a: Item) => Number(a.identification!.reference);

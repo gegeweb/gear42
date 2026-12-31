@@ -53,7 +53,11 @@ export type Editorial = {
   note: string;
   uses: Usage[];
 };
-export type Measures = { impedance: number | null; net_kg: number | null };
+export type Measures = {
+  technical?: import("../desktop/public-values").PublicValues;
+  impedance: number | null;
+  net_kg: number | null;
+};
 export function escapeText(text: string) {
   const box = document.createElement("div");
   box.textContent = text;

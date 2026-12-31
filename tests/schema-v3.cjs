@@ -885,3 +885,69 @@ test("indexed prefix returns one current code per matching active article", (t) 
       .some((r) => /SEARCH .*term_lookup/.test(r.detail)),
   );
 });
+
+test("v3 to v4 · atomic impedance transfer and single weight source", (t) => {
+  const db = fixture(t);
+  const migration = readFileSync(
+    join(__dirname, "../docs/sql/migrate-v3-v4.sql"),
+    "utf8",
+  );
+  db.function("new_uuid", () => require("node:crypto").randomUUID());
+  for (const id of ["a", "b", "c", "d"]) create(db, id, id);
+  db.exec(`INSERT INTO article_measure(article_id,impedance_ohm,net_kg)
+    VALUES ('a',8,12),('b',0,NULL),('c',NULL,0)`);
+  const rows = (sql) => db.prepare(sql).all().map(Object.values);
+  const history = rows("SELECT * FROM article_revision ORDER BY article_id");
+  db.exec("BEGIN IMMEDIATE");
+  db.exec(migration);
+  db.exec("ROLLBACK");
+  assert.deepEqual(
+    rows("SELECT impedance_ohm FROM article_measure ORDER BY article_id"),
+    [[8], [0], [null]],
+  );
+  db.exec("BEGIN IMMEDIATE");
+  db.exec(migration);
+  assert.deepEqual(
+    rows(
+      "SELECT article_id,impedance_ohm FROM article_impedance ORDER BY article_id",
+    ),
+    [
+      ["a", 8],
+      ["b", 0],
+    ],
+  );
+  assert.deepEqual(
+    rows("SELECT article_id,net_kg FROM transport_measure ORDER BY article_id"),
+    [
+      ["a", 12],
+      ["b", null],
+      ["c", 0],
+    ],
+  );
+  assert.throws(
+    () =>
+      db.exec(`INSERT INTO property_occurrence(id,article_id,property_id,kind,position)
+    SELECT new_uuid(),'a',id,kind,0 FROM technical_property WHERE storage='net_kg'`),
+    /FOREIGN KEY/,
+  );
+  for (const sql of [
+    "UPDATE numeric_value SET original=-1",
+    "UPDATE numeric_value SET original='8'",
+    "UPDATE numeric_value SET unit_id=(SELECT id FROM unit WHERE code='kg')",
+    "UPDATE unit_conversion SET factor=2",
+    "UPDATE property_occurrence SET position=1",
+    "UPDATE rule_setting SET unit_id=(SELECT id FROM unit WHERE code='kg') WHERE setting='unit'",
+    "UPDATE property_rule SET article_id='a',family_id='child'",
+    "INSERT INTO property_rule(id,property_id,mode) SELECT new_uuid(),property_id,'add' FROM property_rule",
+  ])
+    assert.throws(() => db.exec(sql), /constraint|Immutable/);
+  assert.equal(rows("SELECT count(*) FROM property_label")[0][0], 4);
+  assert.deepEqual(
+    rows("SELECT * FROM article_revision ORDER BY article_id"),
+    history,
+  );
+  assert.deepEqual(rows("PRAGMA foreign_key_check"), []);
+  assert.deepEqual(rows("PRAGMA integrity_check"), [["ok"]]);
+  db.exec("PRAGMA user_version=4; COMMIT");
+  assert.deepEqual(rows("PRAGMA user_version"), [[4]]);
+});

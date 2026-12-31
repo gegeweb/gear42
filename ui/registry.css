@@ -57,3 +57,57 @@ dialog:has(.registry) {
 .registry [aria-pressed="true"] {
   background: var(--selected);
 }
+.dictionary {
+  margin-top: 12px;
+}
+.dictionary fieldset {
+  max-height: 53vh;
+  overflow: auto;
+}
+.dictionary label.dict-check {
+  flex-direction: row;
+  align-items: center;
+}
+.dictionary .dict-check input {
+  width: auto;
+}
+.dictionary .registry-list {
+  flex-shrink: 0;
+}
+.dictionary fieldset > * {
+  flex-shrink: 0;
+}
+.measure-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.measure-preview[open] {
+  display: grid;
+  gap: 10px;
+}
+.measure-preview summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.measure-preview output {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.registry .expression {
+  min-width: 0;
+  margin: 5px 0;
+  padding: 6px;
+  border: 1px solid var(--rule);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.registry .expression > div {
+  flex: 1 1 155px;
+  min-width: 0;
+}
+.registry .expression :is(select, input) {
+  max-width: 100%;
+  min-width: 0;
+}

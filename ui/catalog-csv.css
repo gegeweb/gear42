@@ -1,0 +1,43 @@
+.catalog-csv {
+  width: min(820px, 78vw);
+}
+.catalog-csv > p {
+  max-width: 76ch;
+}
+.csv-actions,
+.csv-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+.csv-counts span {
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  padding: 5px 8px;
+}
+.csv-warning {
+  color: var(--ink);
+}
+.csv-preview {
+  max-height: 38vh;
+  overflow: auto;
+  margin: 12px 0;
+  border: 1px solid var(--rule);
+}
+.csv-preview table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.csv-preview th,
+.csv-preview td {
+  border-bottom: 1px solid var(--rule);
+  padding: 6px 8px;
+  vertical-align: top;
+}
+.csv-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}

@@ -1,3 +1,14 @@
+import { checkDecisions } from "./excerpt";
+import { readPhoto, storePhoto, type Asset } from "./image-store";
+import { guardDerivedLocks } from "./calculations";
+import { assess } from "./calculations";
+import { guardValues } from "./provenance";
+import { storeEvidence } from "./answer-store";
+import { readAnswers, writeAnswers } from "./answer-store";
+import { checkAnswers, checkRestoredAnswers } from "./answers";
+import { storeRule, readRules } from "./rule-store";
+import { effectiveSnapshot, needsRuleReview } from "./nomenclature";
+import { impedanceIdentity, writeImpedance } from "./technical-store";
 import { tokens as searchTokens } from "./search";
 import { createHash } from "node:crypto";
 import { differences, equal, value, type Restore } from "./history";
@@ -71,10 +82,12 @@ export function families(db: DB) {
 export function articles(db: DB, only?: string) {
   const rows = db
     .prepare(
-      `SELECT a.*,b.name brand,t.name translation,m.impedance_ohm,m.net_kg,m.width_mm,m.height_mm,m.depth_mm,m.distributed_reason
+      `SELECT a.*,b.name brand,t.name translation,z.impedance_ohm,src.input_text,src.unit_id,m.net_kg,m.width_mm,m.height_mm,m.depth_mm,m.distributed_reason
  FROM article_directory a LEFT JOIN brand b ON b.id=a.brand_id
  LEFT JOIN name_translation t ON t.article_id=a.id AND t.locale='en'
  LEFT JOIN article_measure m ON m.article_id=a.id
+ LEFT JOIN article_impedance z ON z.article_id=a.id
+ LEFT JOIN impedance_source src ON src.article_id=a.id
  WHERE (? IS NULL OR a.id=?) ORDER BY a.code`,
     )
     .all(only ?? null, only ?? null);
@@ -136,10 +149,16 @@ export function articles(db: DB, only?: string) {
         generated: r.origin === "generated",
       })),
     };
+    const control = db
+      .prepare("SELECT metadata FROM impedance_control WHERE article_id=?")
+      .get(id);
+    const answers = readAnswers(db, id);
     const presentation = readPresentation(db, id);
     const description = legacyText(presentation);
+    const image = readPhoto(db, id);
     return {
       id,
+      ...(image ? { image } : {}),
       code: identification.code,
       name: String(a.name),
       family_id: String(a.family_id),
@@ -153,6 +172,22 @@ export function articles(db: DB, only?: string) {
       identification,
       description,
       presentation,
+      ...(control
+        ? {
+            impedanceMeta: JSON.parse(
+              String(control.metadata),
+            ) as import("./answers").Meta,
+          }
+        : {}),
+      ...(answers.length ? { answers } : {}),
+      ...(a.input_text
+        ? {
+            impedanceInput: {
+              text: String(a.input_text),
+              unitId: String(a.unit_id),
+            },
+          }
+        : {}),
       impedance: a.impedance_ohm as number | null,
       net_kg: a.net_kg as number | null,
     };
@@ -189,9 +224,13 @@ export function record(
   shared?: unknown,
   generated = false,
   options: {
+    enrichment?: Details["enrichment"];
+    impedanceIdentity?: ReturnType<typeof impedanceIdentity>;
     significant?: boolean;
     restore?: Restore;
+    traces?: ReturnType<typeof assess>["traces"];
     digest?: string;
+    csvBatchId?: string;
     exception?: string;
     duplicate?: import("./service").NewArticle["source"];
   } = {},
@@ -200,6 +239,38 @@ export function record(
   const status = reviews[d.review];
   const targets = before ? differences(before, a) : [];
   const significant = options.significant ?? origin === "shared";
+  // A reference identifies a cell in an immutable article snapshot.
+  if (options.traces && Object.keys(options.traces).length) {
+    const previous = before
+      ? db
+          .prepare(
+            "SELECT changes FROM article_revision WHERE article_id=? AND revision=?",
+          )
+          .get(a.id, before.revision)
+      : undefined;
+    const prior = previous
+      ? JSON.parse(String(previous.changes)).traces
+      : undefined;
+    for (const [id, trace] of Object.entries(options.traces)) {
+      const old = prior?.[id];
+      const inputs = JSON.parse(trace.baseline)[1].flat() as { id: string }[];
+      const last = old
+        ? (JSON.parse(old.baseline)[1].flat() as { id: string }[])
+        : [];
+      trace.references = inputs.map((input) => {
+        const priorRef = old?.references?.find(
+          (r: { id: string }) => r.id === input.id,
+        );
+        return {
+          id: input.id,
+          revision:
+            priorRef && last.some((v) => equal(v, input))
+              ? priorRef.revision
+              : a.revision,
+        };
+      });
+    }
+  }
   db.prepare("INSERT INTO article_revision VALUES(?,?,?,?,?,?,?,?,?,?)").run(
     a.id,
     a.revision,
@@ -213,7 +284,14 @@ export function record(
     JSON.stringify({
       version: 1,
       digest: options.digest,
+      csvBatchId: options.csvBatchId,
+      enrichment: options.enrichment,
+      traces: options.traces,
+      impedance:
+        options.impedanceIdentity ??
+        (a.impedance !== null ? impedanceIdentity(db, a.id) : undefined),
       duplicate: options.duplicate,
+      targets: options.restore?.targets,
       sources: options.restore ? [options.restore.source] : undefined,
       events: [
         { op: before ? origin : "create", before, after: a, shared },
@@ -249,8 +327,20 @@ export function save(
   id: string,
   data: Details,
   currentToken: () => string,
+  readDirectory: () => import("./directory").Directory,
+  mediaDir = "",
+  pending?: Asset,
+  externalTransaction = false,
 ) {
-  db.exec("BEGIN IMMEDIATE");
+  let cleanup: (() => void) | undefined;
+  if (externalTransaction) db.exec("SAVEPOINT gear42_article_save");
+  else db.exec("BEGIN IMMEDIATE");
+  const rollback = () => {
+    if (externalTransaction) {
+      db.exec("ROLLBACK TO gear42_article_save");
+      db.exec("RELEASE gear42_article_save");
+    } else if (db.isTransaction) db.exec("ROLLBACK");
+  };
   try {
     const batch = data.changeId ?? randomUUID();
     if (!uuid.test(batch)) throw Error("Invalid change ID");
@@ -270,7 +360,11 @@ export function save(
     }
     const [old] = articles(db, id);
     if (!old || data.revision !== old.revision) throw Error("Stale draft");
+    if (data.restore?.token && data.restore.token !== currentToken())
+      throw Error("Stale restoration");
     if (data.restore) data = restoreDraft(db, old, data.restore);
+    if (data.nomenclature && data.nomenclature.token !== currentToken())
+      throw Error("Stale nomenclature");
     const physical = data.physical ?? old.physical;
     let presentationChanged = false;
     const edit = data.presentationEdit;
@@ -360,6 +454,140 @@ export function save(
         now,
         id,
       );
+    const dir = readDirectory();
+    const priorAssessment = assess(
+      dir,
+      old,
+      prev.family,
+      old.answers ?? [],
+      {},
+      old.impedanceMeta,
+    );
+    const previous = priorAssessment.rows;
+    const edits = data.nomenclature?.changes ?? {};
+    if (changed("family"))
+      d.secondary = d.secondary.filter((f) => f !== d.family);
+    for (const [property, rule] of Object.entries(edits))
+      storeRule(db, dir, property, rule, { article: id, target: d.family });
+    const answers = data.answers ?? old.answers ?? [];
+    const meta = data.restore?.fields.includes("impedanceMeta")
+      ? data.impedanceMeta
+      : (data.impedanceMeta ?? old.impedanceMeta);
+    guardValues(dir, old, answers, data.impedance, meta);
+    checkDecisions(
+      data.enrichment ?? [],
+      answers,
+      meta,
+      d.review === 2 && prev.review !== 2,
+    );
+    if (
+      old.impedanceMeta?.locked &&
+      meta?.locked &&
+      !equal(old.impedanceInput, data.impedanceInput)
+    )
+      throw Error("Locked input");
+    const controls = [
+      meta,
+      ...answers.flatMap((a) => [a.meta, ...a.cells.map((c) => c.meta)]),
+    ];
+    const revised = controls
+      .flatMap((m) => m?.proofs ?? [])
+      .filter(
+        (p) =>
+          p.version > 1 &&
+          !dir.evidence.some((v) => v.id === p.id && v.version >= p.version),
+      );
+    storeEvidence(db, controls);
+    if (revised.length)
+      for (const peer of articles(db)) {
+        if (peer.id === id) continue;
+        const used = [
+          peer.impedanceMeta,
+          ...(peer.answers ?? []).flatMap((a) => [
+            a.meta,
+            ...a.cells.map((c) => c.meta),
+          ]),
+        ];
+        if (
+          !used.some((m) =>
+            m?.proofs?.some((p) =>
+              revised.some((v) => v.id === p.id && v.version > p.version),
+            ),
+          )
+        )
+          continue;
+        if (
+          db
+            .prepare(
+              "SELECT 1 FROM article_revision WHERE article_id=? AND change_id=?",
+            )
+            .get(peer.id, batch)
+        )
+          continue;
+        db.prepare(
+          "UPDATE article SET revision=revision+1,review_status=CASE WHEN review_status='validated' THEN 'pending_review' ELSE review_status END WHERE id=?",
+        ).run(peer.id);
+        record(db, articles(db, peer.id)[0], batch, "shared", peer, {
+          section: "evidence",
+          revised,
+        });
+      }
+    if (meta && !equal(meta, old.impedanceMeta))
+      db.prepare(
+        "INSERT INTO impedance_control VALUES(?,?) ON CONFLICT(article_id) DO UPDATE SET metadata=excluded.metadata",
+      ).run(id, JSON.stringify(meta));
+    if (!meta && old.impedanceMeta)
+      db.prepare("DELETE FROM impedance_control WHERE article_id=?").run(id);
+    const answersChanged = !equal(answers, old.answers ?? []);
+    const {
+      rows: next,
+      traces,
+      retained,
+    } = assess(
+      { ...dir, rules: readRules(db) },
+      { id, impedance: data.impedance, net_kg: data.net_kg },
+      d.family,
+      answers,
+      {},
+      meta,
+    );
+    const issues = checkAnswers(
+      dir,
+      d.family,
+      next,
+      answers,
+      old.answers ?? [],
+      retained,
+    );
+    guardDerivedLocks(
+      old.answers ?? [],
+      answers,
+      priorAssessment.traces,
+      traces,
+    );
+    if (data.restore?.fields.includes("answers")) {
+      checkRestoredAnswers(old.answers, answers, next, issues.errors);
+    }
+    const beforeRules = effectiveSnapshot(previous),
+      afterRules = effectiveSnapshot(next);
+    const rulesChanged =
+      Object.keys(edits).length > 0 && !equal(beforeRules, afterRules);
+    if (
+      d.review === 2 &&
+      prev.review !== 2 &&
+      (issues.errors.length || next.some((r) => r.issues.length))
+    )
+      throw Error("Technical validation failed");
+    const decisions =
+      changed("family") || rulesChanged
+        ? {
+            section: "nomenclature",
+            from: prev.family,
+            to: d.family,
+            before: beforeRules,
+            after: afterRules,
+          }
+        : undefined;
     if (changed("family") || changed("secondary"))
       run("DELETE FROM secondary_family WHERE article_id=?", id);
     const has = (key: string) =>
@@ -377,7 +605,13 @@ export function save(
             .get(tag),
         )
         .sort();
+    const photoChanged =
+      data.image !== undefined && !equal(data.image, old.image ?? null);
     const significant =
+      photoChanged ||
+      answersChanged ||
+      !equal(meta, old.impedanceMeta) ||
+      (rulesChanged && needsRuleReview(previous, next)) ||
       presentationChanged ||
       (!edit && data.description !== old.description) ||
       key !== prev.code.trim().normalize("NFC") ||
@@ -529,10 +763,16 @@ export function save(
         },
       });
     }
-    run(
-      "INSERT INTO article_measure(article_id,impedance_ohm,net_kg) VALUES(?,?,?) ON CONFLICT(article_id) DO UPDATE SET impedance_ohm=excluded.impedance_ohm,net_kg=excluded.net_kg",
+    const identity = writeImpedance(
+      db,
       id,
       data.impedance,
+      data.impedanceInput,
+      !!data.impedanceInput && !equal(data.impedanceInput, old.impedanceInput),
+    );
+    run(
+      "INSERT INTO article_measure(article_id,net_kg) VALUES(?,?) ON CONFLICT(article_id) DO UPDATE SET net_kg=excluded.net_kg",
+      id,
       data.net_kg,
     );
     run(
@@ -541,9 +781,17 @@ export function save(
       physical.distributedReason.trim() || null,
       id,
     );
+    if (answersChanged) writeAnswers(db, id, answers);
+    if (photoChanged)
+      cleanup = storePhoto(db, mediaDir, id, data.image!, pending);
     const after = articles(db, id)[0];
-    if (!differences(old, after).length) {
-      db.exec("ROLLBACK");
+    if (
+      !data.enrichment?.length &&
+      !rulesChanged &&
+      !differences(old, after).length
+    ) {
+      cleanup?.();
+      rollback();
       return;
     }
     const origin = data.restore
@@ -555,15 +803,21 @@ export function save(
             ? "archive"
             : "unarchive"
           : "edit";
-    record(db, after, batch, origin, old, undefined, data.generated, {
+    record(db, after, batch, origin, old, decisions, data.generated, {
       significant,
+      enrichment: data.enrichment,
+      impedanceIdentity: identity,
       restore: data.restore,
       digest,
+      csvBatchId: data.csvBatchId,
+      traces,
       exception: data.skuException?.trim(),
     });
-    db.exec("COMMIT");
+    if (externalTransaction) db.exec("RELEASE gear42_article_save");
+    else db.exec("COMMIT");
   } catch (error) {
-    db.exec("ROLLBACK");
+    rollback();
+    cleanup?.();
     throw error;
   }
 }

@@ -1,4 +1,4 @@
-// Portable document format. Rendering property references is planned for 0.3.
+// Portable document format.
 type TextRun<Mark extends string> = {
   type: "text";
   text: string;
@@ -11,6 +11,7 @@ type PublicMark = BasicMark | "underline";
 type PropertyRun = {
   type: "property";
   propertyId: string;
+  selection?: string;
   marks?: PublicMark[];
 };
 
@@ -23,6 +24,7 @@ type BodyBlock<Run> =
 type ConditionalRun = {
   type: "ifPresent";
   propertyId: string;
+  selection?: string;
   content: PublicRun[];
 };
 
@@ -84,6 +86,16 @@ export type PresentationEdit = {
   >;
 };
 export const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+function validSelection(value: unknown) {
+  if (typeof value !== "string") return false;
+  if (uuid.test(value) || value === "all" || value === "count") return true;
+  const [op, role, ...extra] = value.split(".");
+  return (
+    !extra.length &&
+    ["sum", "mean", "min", "max"].includes(op) &&
+    (role === undefined || uuid.test(role))
+  );
+}
 export function validLink(s: string) {
   try {
     return /^https?:\/\/[^\s]+$/i.test(s) && !!new URL(s).hostname;
@@ -117,16 +129,18 @@ export function documentJSON(
     return values.map((v): PublicRun => {
       if (!v || ++count > 50000) fail();
       if (v.type === "ifPresent") {
-        keys(v, ["type", "propertyId", "content"]);
+        keys(v, ["type", "propertyId", "selection", "content"]);
         if (
           internal ||
           typeof v.propertyId !== "string" ||
-          !uuid.test(v.propertyId)
+          !uuid.test(v.propertyId) ||
+          (v.selection !== undefined && !validSelection(v.selection))
         )
           fail();
         return {
           type: v.type,
           propertyId: v.propertyId,
+          ...(v.selection ? { selection: v.selection } : {}),
           content: runs(v.content, depth + 1),
         };
       }
@@ -141,14 +155,20 @@ export function documentJSON(
       const marks = known.filter((m) => v.marks?.includes(m));
       const format = marks.length ? { marks } : {};
       if (v.type === "property") {
-        keys(v, ["type", "propertyId", "marks"]);
+        keys(v, ["type", "propertyId", "selection", "marks"]);
         if (
           internal ||
           typeof v.propertyId !== "string" ||
-          !uuid.test(v.propertyId)
+          !uuid.test(v.propertyId) ||
+          (v.selection !== undefined && !validSelection(v.selection))
         )
           fail();
-        return { type: v.type, propertyId: v.propertyId, ...format };
+        return {
+          type: v.type,
+          propertyId: v.propertyId,
+          ...(v.selection ? { selection: v.selection } : {}),
+          ...format,
+        };
       }
       keys(v, ["type", "text", "marks", "href"]);
       if (

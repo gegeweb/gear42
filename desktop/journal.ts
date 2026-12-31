@@ -2,6 +2,8 @@ import type { DatabaseSync as DB } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import {
   combine,
+  selectedAnswers,
+  checkRestoreLocks,
   differences,
   equal,
   fields,
@@ -35,6 +37,8 @@ export function history(db: DB, id: string): Revision[] {
       if (event.shared) keys.push("shared");
       return {
         revision: after.revision,
+        traces: changes.traces,
+        enrichment: changes.enrichment,
         date: String(row.changed_at),
         actor: String(row.actor),
         origin: String(row.origin),
@@ -70,6 +74,12 @@ export function restoreDraft(
   if (!prior || keys.some((k) => value(prior, k) === undefined))
     throw Error("Unknown historical value");
   const next = combine(current, prior, keys);
+  if (request.targets?.length) {
+    if (!Array.isArray(request.targets) || !keys.includes("answers"))
+      throw Error("Invalid selection");
+    next.answers = selectedAnswers(current, prior, request.targets);
+  }
+  checkRestoreLocks(current, next, keys);
   const p = next.presentation;
   const content = keys.some((k) =>
     ["short", "detail", "uses", "note"].includes(k),

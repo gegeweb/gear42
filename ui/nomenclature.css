@@ -1,0 +1,52 @@
+.rule-editor,
+.rule-origins {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 10px;
+}
+.rule-editor label,
+.rule-preview > label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.rule-editor :is(input, select),
+.rule-preview select {
+  min-width: 0;
+  width: 100%;
+}
+.rule-preview {
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  margin: 10px 0;
+}
+.rule-preview > * + * {
+  margin-top: 8px;
+}
+.rule-preview summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.rule-preview .keep-family {
+  display: flex;
+  align-items: center;
+}
+.rule-preview .keep-family input {
+  width: auto;
+}
+.nomenclature small {
+  color: var(--muted);
+}
+.rule-origins {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rule-origins small {
+  display: block;
+}
+.nomenclature [aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--selected);
+}

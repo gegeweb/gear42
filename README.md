@@ -11,7 +11,7 @@ Catalogue de références techniques pour les métiers du spectacle, y compris l
 
 ## État du projet
 
-**Version locale 0.2.0** — Gestion des articles et des référentiels, présentation multilingue, historique, restauration, recherche et filtres. Les catalogues utilisent le schéma SQLite 3. Voir le [dossier technique](docs/architecture.md). Voir [les choix fonctionnels](docs/conception.md) et [les étapes de développement](ROADMAP.md).
+**Version locale 0.4.0** — Base article, échange CSV simple, image principale, enrichissement assisté et fiche individuelle PDF A4. Les catalogues utilisent le schéma SQLite 10. Voir le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md) et les [étapes de développement](ROADMAP.md).
 
 **Démonstration** — Utiliser des données fictives. L’identification est persistante. Les limites des autres onglets sont précisées ci-dessous.
 
@@ -40,6 +40,14 @@ Choisir une famille puis **+ Article**. Renseigner la désignation française et
 
 **Archiver** agit sur la fiche courante ou sur les lignes cochées après confirmation. Pour inverser l’opération, ouvrir « Archives », sélectionner les fiches et choisir « Désarchiver ». Les codes restent réservés.
 
+## Échanger un catalogue en CSV
+
+Dans la fenêtre principale, ouvrir **Échanges CSV**. **Exporter le catalogue** produit une ligne par article. **Télécharger le modèle fictif** fournit les en-têtes et une ligne d’exemple marquée « à supprimer ». Les champs textuels reçoivent une apostrophe de protection pour préserver les zéros initiaux et neutraliser les formules dans les tableurs ; Gear42 la retire à l’import.
+
+Le profil reconnaît `code`, `name`, `family_id`, `brand_id`, `kind`, `model`, `sku`, `translation`, `impedance_ohm`, `net_kg`, puis les propriétés simples dans `property:<UUID>`, leur traduction anglaise facultative dans `property_en:<UUID>` et leur unité dans `unit:<UUID>`. Les identifiants famille, marque, propriété, option et unité doivent appartenir au catalogue visé. Un CSV séparé par point-virgule accepte les décimales à virgule non citées ; dans un fichier séparé par virgule, citer ces cellules.
+
+L’import affiche une prévisualisation avant toute écriture. Les lignes sont rapprochées par code courant ou historique, puis par marque et SKU. Les doublons, conflits, valeurs verrouillées et rejets sont ignorés après confirmation des autres lignes valides. Les cellules vides conservent les valeurs. Chaque lot est transactionnel et vérifie les révisions ; si une ligne valide échoue, le lot entier est annulé. Les images, descriptions, relations, règles locales et propriétés répétées ou composées ne sont pas échangées.
+
 ## Recherche et filtres du catalogue
 
 Utiliser **⌘F** puis saisir un ou plusieurs débuts de mots. Chaque mot doit correspondre à la même fiche. La recherche ignore la casse et les accents latins. Elle couvre les désignations FR/EN, la marque, le modèle, la référence interne, les codes et alias, les SKU actuels et anciens et les références externes. Le code courant reste affiché. Les anciens SKU sont signalés avec leur période.
@@ -50,15 +58,18 @@ Utiliser **⌘F** puis saisir un ou plusieurs débuts de mots. Chaque mot doit c
 
 ## Vérifications sur macOS arm64
 
-- `npm test` compile TypeScript et teste SQLite sur disque, les préférences, les saisies invalides et le refus d’une version future.
+- `npm test` compile TypeScript et exécute 104 tests métier sur SQLite sur disque, migrations, réponses techniques, médias, échanges CSV, recherches et saisies invalides.
 - `npm run build` compile le prototype et regroupe les ressources avec Vite.
+- `npm run test:ui:pdf` vérifie l’enrichissement depuis un extrait, un PDF et un CSV, la reprise des décisions et la création des PDF A4 FR/EN sur profil temporaire.
+- `npm run test:ui:technical` vérifie la saisie, les KPI, l’aperçu FR/EN, le redémarrage et la reprise d’une cellule sur profil temporaire.
 - `npm run test:ui:search` vérifie la recherche, les filtres, la lecture exacte d’un QR et le passage aux archives dans un profil temporaire.
 - `npm run test:ui:items` vérifie la gestion des articles depuis la fenêtre principale dans un profil temporaire.
+- `npm run test:ui:csv` vérifie les dialogues natifs, la prévisualisation, la confirmation et l’import transactionnel dans un profil temporaire.
 - `npm run test:ui` reconstruit puis ouvre Electron avec un profil temporaire. Le parcours vérifié couvre deux catalogues, le filtre Enceintes, le double-clic, la modification, le passage en anglais et au thème clair, la signature et le retour au premier catalogue.
 
 Le test graphique couvre également le brouillon partagé entre onglets, les mesures en français et anglais, la confirmation d’abandon et les onglets vides. Le test vérifie aussi le logo à roue dentée sur l’accueil, dans la barre principale et dans À propos, ainsi que son adaptation au thème système simulé.
 
-**Compatibilité** — La première ouverture d’un catalogue de schéma 1 ou 2 le migre vers le schéma 3. Fermer les autres instances au préalable. Une sauvegarde complète est conservée dans un dossier voisin caché `.migration-…/backup`. Les anciennes versions de Gear42 nécessitent cette copie. Voir les [contrôles et la reprise](docs/migration-0.2.md).
+**Compatibilité** — La première ouverture d’un catalogue de schéma 1 à 9 le migre vers le schéma 10. Fermer les autres instances au préalable. Une sauvegarde complète est conservée dans un dossier voisin caché `.migration-…/backup`. Les anciennes versions de Gear42 nécessitent cette copie. Voir les [contrôles et la reprise](docs/modele-0.3.md#4-exploitation-et-recette).
 
 ## Essayer la maquette Identification
 
@@ -69,6 +80,30 @@ Dans une nouvelle démonstration, ouvrir la X8 puis choisir « Modifier ». Enre
 Depuis la fenêtre principale, ouvrir **Référentiels** pour gérer les familles, les marques, les mots-clés, les sources externes et le masque de code. Les noms français servent de repli aux libellés anglais absents. Les modifications partagées affichent les fiches concernées avant confirmation.
 
 Le masque initial `{ref}` accepte aussi `{family}`, `{brand}` et `{model}`. Par exemple, avec les codes courts ENC et LA, `{family}-{brand}-{model}` produit `ENC-LA-X8`. Dans Identification, utiliser la flèche circulaire puis enregistrer pour appliquer le nouveau code. Un composant manquant permet toujours une saisie manuelle. Les anciens codes restent réservés. La simulation des codes-barres et QR montre le format et la valeur sans produire d’image.
+
+## Administrer le dictionnaire technique
+
+Dans **Référentiels → Dictionnaire**, créer un groupe puis une liste « Connecteurs ». Dans Options, ajouter « XLR 3 » et ses synonymes. Dans Propriétés, créer deux définitions de type Choix, « Entrée » et « Sortie », liées à cette même liste. La recherche porte sur les deux langues, le code et les synonymes.
+
+Une liste est fermée par défaut. Pour permettre un ajout depuis une fiche, cocher « Autoriser l’ajout depuis la fiche ». Dans Modifier → Technique, déplier « Ajouter une option commune ». L’ajout confirmé est immédiatement partagé, même en cas d’annulation ultérieure du brouillon.
+
+La saisie des six types est persistante. Voir les [règles de gestion et limites](docs/modele-0.3.md#5-administration-du-dictionnaire).
+
+## Essayer les mesures et les unités
+
+Dans **Référentiels → Dictionnaire → Unités**, choisir une grandeur ou en créer une avec son unité de référence. Ajouter une unité personnalisée avec un facteur positif et un décalage. Vérifier les coefficients avant enregistrement, car ils sont immuables.
+
+Dans **Propriétés**, créer une définition décimale, choisir Longueur, puis déplier « Essayer la mesure ». Saisir 34 en pouces et choisir les millimètres pour obtenir 863,6 mm. Les limites s’expriment dans l’unité de référence. Les réglages de la définition sont enregistrés, les valeurs d’essai restent temporaires.
+
+Dans **Technique → Modifier**, passer de 8 Ω à 0,008 kΩ conserve la mesure. « Corriger l’unité » réinterprète le nombre initial dans la nouvelle unité, soit 8 kΩ dans cet exemple. Cette modification nécessite un enregistrement et remet une fiche validée à vérifier. L’éditeur conserve la valeur et l’unité de saisie d’origine.
+
+## Définir une nomenclature et reclasser un article
+
+Dans **Référentiels → Nomenclature**, choisir une famille et une propriété. « Ajouter ou réintégrer » active la propriété. « Surcharger » modifie seulement les réglages choisis. « Hériter » rétablit le réglage de la branche parente. Vérifier les codes concernés avant d’appliquer la règle. Seule la famille principale transmet ses règles.
+
+Dans une fiche, ouvrir **Technique → Nomenclature** et sélectionner une propriété pour lire l’origine de chaque réglage. En édition, ajouter une propriété à cette seule fiche, déroger à un réglage ou exclure la propriété. « Exceptions uniquement » permet de retrouver les valeurs hors nomenclature et les conflits.
+
+Dans **Identification**, changer la famille principale. L’aperçu compare les états et ouvre la propriété concernée dans Technique. Cocher éventuellement l’ancienne famille pour la conserver en secondaire. Une exclusion héritée suspend un ajout local jusqu’à réintégration explicite. « Annuler » abandonne le brouillon. « Enregistrer » applique le classement et les décisions locales en une seule révision. Le code reste inchangé sauf action volontaire.
 
 ## Validation et journal de la fiche
 
@@ -86,13 +121,52 @@ Créer un catalogue de démonstration et ouvrir la X8, puis choisir Modifier et 
 
 Dans « Applications et usages », cocher « Commun » à l’ajout pour partager un usage dans le catalogue. Le crayon modifie l’entrée commune après confirmation des fiches concernées. Le bouton ⧉ crée une copie propre à la fiche, au même rang.
 
-## Essayer la maquette Technique
+## Saisir et retrouver une valeur technique
 
-Ouvrir la X8 dans le catalogue de démonstration. Cliquer sur un KPI de la Vue d’ensemble pour atteindre sa propriété. Dans Technique, rechercher « fréquence », effacer la recherche et essayer le changement Hz/kHz en consultation. Choisir Modifier pour changer les étoiles, compléter la sensibilité, ajouter un connecteur ou ouvrir le détail d’une propriété avec « + ».
+Dans une nouvelle démo, ouvrir la X8, cliquer sur le KPI « SPL maximal », choisir Modifier et remplacer 129 par 127 dB SPL. Insérer cette propriété dans Présentation, vérifier l’aperçu puis enregistrer. Rouvrir la fiche et comparer les révisions dans le journal. Les catalogues migrés ne reçoivent pas les valeurs fictives de la démo.
 
-Dans Historique, comparer les deux révisions fictives de la X8. Saisir un motif puis choisir « Reprendre #1 » pour retrouver 126 dB SPL dans le brouillon. Annuler pour conserver la fiche initiale ou enregistrer pour actualiser les KPI.
+Le [guide Technique](docs/technique-0.3.md) détaille les preuves, les calculs et les reprises ciblées. Son exemple de panneau de connexion relie le catalogue, les propriétés calculées par ligne, les filtres combinés et l’aperçu de la fiche produit FR/EN. Le [jalon 0.4.0](docs/feuille-0.4.md) réunit image principale, enrichissement assisté et production de la fiche PDF individuelle.
 
-Seule l’impédance de cet onglet persiste dans SQLite. Les autres valeurs, sources, verrous, KPI et révisions sont des exemples en mémoire par article et catalogue, réinitialisés au redémarrage. Voir le [périmètre de la maquette](docs/technique.md).
+## Essayer le premier PDF interne
+
+1. Dans une nouvelle démo fictive, ouvrir la X8 puis **Modifier → Technique → Proposer depuis un extrait**.
+2. Saisir « Fournisseur fictif · page 4 » comme source et `SPL maximal : 127 dB SPL` comme extrait. Comparer à 129 dB SPL. Accepter dans le brouillon puis enregistrer la fiche.
+3. En consultation, ouvrir **Vue d’ensemble → PDF interne · Brouillon**. Vérifier le numéro de révision, choisir FR ou EN puis **Enregistrer le PDF interne**. Choisir un emplacement hors du dépôt.
+
+L’extrait et les notes privées restent hors du PDF. Pour comparer plusieurs sources, suivre le [parcours d’enrichissement](#comparer-des-mesures-fournisseur).
+
+Le PDF interne porte toujours la mention « Brouillon ». L’aperçu de Présentation reste indépendant de l’export.
+
+## Publier une fiche produit PDF
+
+Dans **Vue d’ensemble → Fiche produit PDF**, choisir FR ou EN et un modèle A4. La synthèse reprend l’identité, la description courte et jusqu’à quatre indicateurs. La fiche détaillée ajoute le descriptif, les usages et le tableau technique paginé. Une image autorisée peut être facultative, obligatoire ou exclue.
+
+1. Lire le bilan de complétude et les contrôles de valeurs. Une propriété attendue absente réduit la complétude. Une propriété obligatoire absente bloque la publication. Utiliser **Corriger** pour rejoindre la rubrique concernée.
+2. Après enrichissement, vérifier les valeurs et les preuves dans **Technique**. Enregistrer, puis choisir **Identification → Statuts et archivage → Validé**. Un article archivé ou en attente de validation reste exclu.
+3. Pour une sortie anglaise, le mode standard liste les replis français et demande confirmation. Le mode strict exige les traductions des contenus imprimés. Une traduction périmée est écartée. La démo X8 permet de tester le repli de la désignation.
+4. Contrôler l’aperçu puis **Enregistrer la fiche publique**. Si la révision a changé, rouvrir la fiche et vérifier la nouvelle version. Le fichier est créé localement. Aucune diffusion en ligne.
+
+**Dernières générations PDF** affiche les vingt dernières tentatives publiques et internes de cet article. Le parcours `npm run test:ui:product` vérifie les deux langues, la pagination, les erreurs, la concurrence et la revalidation sur des données fictives.
+
+## Comparer des mesures fournisseur
+
+Dans **Modifier → Technique → Proposer depuis un extrait**, vérifier la marque, le modèle et le SKU. « Chercher dans le catalogue » recherche les autres fiches validées et non archivées de même marque et modèle, avec le même SKU, y compris si les deux SKU sont vides.
+
+1. Indiquer une source fictive A et coller sur deux lignes `Impédance : 0,008 kΩ` et `SPL maximal : 126 dB SPL`. La première valeur équivaut à 8 Ω. La saisie originale est conservée si elle est acceptée.
+2. Choisir **Comparer avec une autre source** puis saisir une source B et `SPL maximal : 129 dB SPL`. Examiner les deux extraits. Motiver le choix avant de l’accepter. Pour corriger une proposition, saisir la mesure avec son unité et justifier la correction.
+3. Refuser ou différer les autres valeurs puis enregistrer la fiche. Une proposition différée réapparaît dans l’assistant si elle est toujours applicable. Le journal conserve les décisions. Une valeur acceptée reste à vérifier. Les verrous restent actifs. Annuler la modification abandonne les décisions du brouillon.
+
+**Lire un fichier fournisseur** accepte les PDF texte avec choix de page et les fichiers UTF-8 TXT, CSV ou TSV simples. Exemple de ligne sans guillemets, `X8;SPL maximal;126;dB SPL`. Utiliser un libellé FR/EN, un alias ou un code et le symbole exact de l’unité. La confiance affichée indique la qualité du rapprochement avec le dictionnaire, 2/3 pour un nom ou code et 1/3 pour un alias. Elle ne juge pas la fiabilité du fournisseur.
+
+L’analyse se limite aux 500 premières lignes de la page ou de l’extrait. Elle traite les mesures numériques simples, impédance comprise, hors poids net, calculs et occurrences multiples. Vérifier les en-têtes et isoler le bon modèle et le bon mode avant de coller des tableaux complexes. Les connecteurs composés restent à saisir manuellement. Sans couche texte, utiliser un extrait saisi ou collé. Aucun envoi distant.
+
+## Compléter le catalogue et illustrer la fiche
+
+Dans **Filtres → À traiter**, « Sans image » inclut les originaux indisponibles. « À vérifier » cible les fiches en attente de validation. Avec « À enrichir », ouvrir un résultat pour saisir la première propriété obligatoire ou attendue manquante, puis les valeurs à corriger. Une fiche déjà en modification conserve son brouillon.
+
+Dans **Modifier → Identification**, choisir un JPEG ou PNG local (16 Mio et 48 mégapixels maximum). Vérifier la source, saisir le crédit et préciser la diffusion. Enregistrer copie l’original dans le catalogue. Le fichier choisi peut ensuite être déplacé. Une modification d’image sur une fiche validée la remet à vérifier. Le journal permet de restaurer l’image et ses droits ensemble. Vérifier les droits après une restauration. Pour la sauvegarde, fermer Gear42 et copier le dossier entier du catalogue avec son sous-dossier `media`.
+
+Seule l’option « Diffusion autorisée » permet l’illustration dans l’aperçu public et le PDF interne. Le crédit accompagne l’image. Le modèle facultatif omet les images indisponibles ou sans autorisation. Le modèle obligatoire bloque alors la génération. « Sans illustration » exclut toujours la photo. Les visuels de la maquette Médias restent indépendants. Le parcours `npm run test:ui:image` emploie une copie du logo comme fichier de test.
 
 ## Essayer la maquette Logistique
 

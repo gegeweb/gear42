@@ -1,3 +1,6 @@
+import type { ScopedRule, RuleEdit, Fact } from "./nomenclature";
+import type { Unit, UnitEdit } from "./measures";
+import type { Definition, DictionaryEdit } from "./dictionary";
 import type { Snapshot, Identification } from "./service";
 export type Entry = {
   id: string;
@@ -18,14 +21,24 @@ export const sections = [
   "mask",
 ] as const;
 export type Section = (typeof sections)[number];
-export type Directory = Record<Section, Entry[]>;
-export type Edit = {
-  section: Section;
-  entry: Entry;
-  remove?: boolean;
-  token: string;
-  catalog: string;
+export type Directory = Record<Section, Entry[]> & {
+  rules: ScopedRule[];
+  facts: Fact[];
+  evidence: import("./provenance").Evidence[];
+  units: Unit[];
+  dictionary: Definition[];
 };
+export type Edit =
+  | RuleEdit
+  | UnitEdit
+  | DictionaryEdit
+  | {
+      section: Section;
+      entry: Entry;
+      remove?: boolean;
+      token: string;
+      catalog: string;
+    };
 export function blank(): Entry {
   return {
     id: "",
@@ -104,7 +117,15 @@ export function affected(
       case "keyword":
         return d.tags.includes(entry.id);
       case "source":
-        return d.refs.some((r) => r.source === name);
+        return (
+          d.refs.some((r) => r.source === name) ||
+          a.impedanceMeta?.source === entry.id ||
+          a.answers?.some(
+            (r) =>
+              r.meta?.source === entry.id ||
+              r.cells.some((c) => c.meta?.source === entry.id),
+          )
+        );
     }
   });
 }

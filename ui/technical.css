@@ -121,3 +121,96 @@
 .tech .star {
   box-shadow: none;
 }
+.impedance-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(60px, 40%);
+  gap: 4px;
+  min-width: 0;
+}
+.impedance-input :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.impedance-input button {
+  grid-column: 1 / -1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.answer-property {
+  padding: 10px 14px;
+  border-top: 1px solid var(--rule);
+}
+.answer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 0 22px;
+}
+.answer-row > .tech-tools {
+  flex: 1 1 175px;
+  min-width: 0;
+}
+.answer-row input:not([type="checkbox"]) {
+  max-width: 100%;
+  width: 112px;
+}
+.answer-row input[type="checkbox"] {
+  width: auto;
+  min-width: auto;
+}
+.answer-row label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.answer-property small {
+  color: var(--muted);
+}
+.proof {
+  font-size: 12px;
+  width: 100%;
+  margin: 4px 0;
+  color: var(--muted);
+}
+.proof summary {
+  cursor: pointer;
+}
+.proof fieldset {
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(154px, 1fr));
+  gap: 8px;
+  min-width: 0;
+  background: var(--panel);
+}
+.proof fieldset label {
+  display: grid;
+  min-width: 0;
+}
+.proof :is(input, select) {
+  max-width: 100%;
+  width: 100%;
+}
+.assist section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: 16px;
+  margin: 12px 0;
+  padding: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.assist section label {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.assist button {
+  margin: 4px 4px 4px 0;
+}
+.assist section b {
+  color: var(--accent);
+}

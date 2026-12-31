@@ -30,6 +30,7 @@ export function NewArticle({
     [copy, setCopy] = useState<CopyPart[]>([
       "classification",
       "measures",
+      "technical",
       "short",
       "detail",
       "uses",
@@ -41,6 +42,10 @@ export function NewArticle({
     classification: t(
       "Familles secondaires et mots-clés",
       "Secondary families and keywords",
+    ),
+    technical: t(
+      "Propriétés techniques et règles locales",
+      "Technical properties and local rules",
     ),
     measures: t(
       "Dimensions, poids et impédance",
