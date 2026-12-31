@@ -11,7 +11,7 @@ Catalogue de références techniques pour les métiers du spectacle, y compris l
 
 ## État du projet
 
-**Jalons locaux** — Le jalon 0.9.0 permet d’enrichir une fiche depuis des sources fabricant, avec aperçu et décisions humaines. Les recettes réelles X8, Yamaha DM3 et L-Acoustics LA12X ont été exécutées; cache, décisions LA12X et persistance vérifiés. `npm start` compile puis transmet explicitement le chemin Gear42 au CLI Electron local. Sur macOS, il utilise une copie de développement persistante et régénérable de la distribution locale sous `~/Library/Application Support/Gear42/DevelopmentRuntime/`. Voir le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md), la [recette réelle](docs/proposition-enrichissement-assiste.md) et la [feuille de route](ROADMAP.md).
+**Jalon 0.10.0 · qualification en cours** — Le socle vise macOS, Windows et Linux. La [feuille de qualification](docs/feuille-0.10.md) décrit les chemins, SQLite, les secrets, les formats d’échange, les dépendances, les mesures à relever et la portée des preuves. Une CI multiplateforme exécute tests métier, build et parcours Electron; ses résultats ne sont pas encore disponibles dans cette recette. La validation locale antérieure 0.9.0 a été faite sur macOS arm64. Voir aussi le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md) et la [feuille de route](ROADMAP.md).
 
 La recette locale 0.8 a validé 131 tests métier et dix parcours Electron sur macOS arm64 ; les mesures et la portée des tests sont consignées dans [la feuille 0.8](docs/feuille-0.8.md). La clôture est enregistrée localement par commit et tag annoté `v0.8.0`, sans publication distante.
 
@@ -19,18 +19,18 @@ La recette locale 0.8 a validé 131 tests métier et dix parcours Electron sur m
 
 ## Licences retenues
 
-Code GPL-3.0-or-later, documentation et modèles CC BY-SA 4.0, dictionnaires génériques initiaux CC0-1.0. Les données utilisateur et les ressources tierces conservent leurs droits respectifs. Les textes de licence et le statut du logo restent à documenter avant diffusion.
+Code sous GPL-3.0-or-later (texte intégral dans [LICENSE](LICENSE)), documentation et modèles CC BY-SA 4.0, dictionnaires génériques initiaux CC0-1.0. Les données utilisateur et les ressources tierces conservent leurs droits respectifs. Le statut du logo reste à documenter avant diffusion.
 
 ## Démarrage local
 
-Dans ce répertoire sur le Mac de développement, activer les outils privés pour la session du terminal puis lancer l’application.
+Dans une copie locale du dépôt, installer les dépendances avec Node 24 et npm 11, puis lancer l’application.
 
 ```sh
-export PATH="$PWD/.tools/node_modules/.bin:$PWD/.tools:$PATH"
+npm ci
 npm start
 ```
 
-Le script vérifie `dist/desktop/main.js`, puis transmet à Electron le chemin absolu du dépôt Gear42. Sur macOS, si le runtime sous `node_modules` se fait tuer depuis ce dossier synchronisé, le script copie la distribution locale Electron dans `~/Library/Application Support/Gear42/DevelopmentRuntime/electron-<version>` et l’exécute depuis cet emplacement persistant. Les liens internes du bundle sont réécrits en liens relatifs vers la copie, pour que les ressources Chromium comme `icudtl.dat` soient résolues dans ce runtime autonome. La copie est créée une fois par version; elle n’altère ni la configuration système, ni les catalogues, ni les identifiants chiffrés. Le binaire source reste celui de la dépendance Electron installée dans le dépôt. La copie temporaire `/private/tmp/gear42-electron-app` et `ELECTRON_OVERRIDE_DIST_PATH` ne sont plus nécessaires. Une instance Electron ouverte sans chemin de projet peut capter le lancement singleton; fermer cette instance avant `npm start` et vérifier la fenêtre « Gear42 ».
+Le script vérifie `dist/desktop/main.js`, puis transmet à Electron le chemin du dépôt Gear42. Sur macOS, il garde le correctif du runtime Electron dans `~/Library/Application Support/Gear42/DevelopmentRuntime/`. Windows et Linux lancent la distribution npm locale. Les chemins applicatifs persistants utilisent le répertoire `userData` fourni par Electron; les essais créent leurs données sous le répertoire temporaire du système. Une instance Electron ouverte sans chemin de projet peut capter le lancement singleton; fermer cette instance avant `npm start` et vérifier la fenêtre « Gear42 ».
 
 Sur une installation neuve, prévoir Node 24 et npm 11, puis exécuter `npm ci` avant `npm start`. Le dossier .tools est propre au poste et ignoré par Git.
 
@@ -78,7 +78,7 @@ Utiliser **⌘F** puis saisir un ou plusieurs débuts de mots. Chaque mot doit c
 - `npm run test:ui:product` vérifie les parcours de fiche produit PDF, pagination, erreurs, concurrence et revalidation.
 - `npm run test:ui` reconstruit puis ouvre Electron avec un profil temporaire. Le parcours vérifié couvre deux catalogues, le filtre Enceintes, le double-clic, la modification, le passage en anglais et au thème clair, la signature et le retour au premier catalogue.
 
-Le test graphique couvre également le brouillon partagé entre onglets, les mesures en français et anglais, la confirmation d’abandon et les onglets vides. Le test vérifie aussi le logo à roue dentée sur l’accueil, dans la barre principale et dans À propos, ainsi que son adaptation au thème système simulé.
+Le test graphique couvre également le brouillon partagé entre onglets, les mesures en français et anglais, la confirmation d’abandon et les onglets vides. Le test vérifie aussi le logo à roue dentée sur l’accueil, dans la barre principale et dans À propos, ainsi que son adaptation au thème système simulé. `npm run test:ui:all` enchaîne le parcours général et les dix parcours spécialisés; sous Linux sans session graphique, utiliser `xvfb-run -a npm run test:ui:all`.
 
 **Compatibilité** — Les catalogues des schémas antérieurs migrent vers le schéma 15. Fermer les autres instances au préalable. Une sauvegarde complète est conservée dans un dossier voisin caché `.migration-…/backup`. Voir les [contrôles et la reprise](docs/modele-0.3.md#4-exploitation-et-recette).
 

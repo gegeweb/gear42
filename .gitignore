@@ -5,6 +5,7 @@ release/
 .env*
 .DS_Store
 .tools/
+.qualification-logs/
 media/
 exports/
 catalogs/

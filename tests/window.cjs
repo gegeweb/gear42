@@ -1,11 +1,11 @@
-const { _electron } = require("playwright-core");
+const { launchElectron } = require("./electron-launch.cjs");
 const { mkdtempSync, rmSync } = require("node:fs");
 const root = mkdtempSync(
   require("node:path").join(require("node:os").tmpdir(), "gear42-ui-"),
 );
 async function test() {
   const launch = () =>
-    _electron.launch({
+    launchElectron({
       args: ["--user-data-dir=" + root, "."],
       timeout: 12000,
     });

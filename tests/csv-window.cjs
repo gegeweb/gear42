@@ -1,4 +1,4 @@
-const { _electron } = require("playwright-core");
+const { launchElectron } = require("./electron-launch.cjs");
 const assert = require("node:assert/strict");
 const { mkdtempSync, readFileSync, rmSync, existsSync } = require("node:fs");
 const { join } = require("node:path");
@@ -9,7 +9,7 @@ const { readXlsx, writeXlsx } = require("../dist/desktop/xlsx");
 async function run() {
   const root = mkdtempSync(join(tmpdir(), "gear42-csv-ui-"));
   const launch = () =>
-    _electron.launch({
+    launchElectron({
       args: ["--user-data-dir=" + join(root, "profile"), "."],
       timeout: 12000,
     });

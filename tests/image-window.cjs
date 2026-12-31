@@ -1,4 +1,4 @@
-const { _electron } = require("playwright-core");
+const { launchElectron } = require("./electron-launch.cjs");
 const assert = require("node:assert/strict");
 const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
 const { join } = require("node:path");
@@ -26,7 +26,7 @@ async function run() {
     },
   });
   repo.close();
-  const app = await _electron.launch({
+  const app = await launchElectron({
     args: ["--user-data-dir=" + root, "."],
     timeout: 12000,
   });

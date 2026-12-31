@@ -1,7 +1,7 @@
 {
   "name": "gear42",
   "productName": "Gear42",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "author": "Gérald Niel",
   "license": "GPL-3.0-or-later",
@@ -20,6 +20,7 @@
     "test:ui:backup": "npm run build && node tests/backup-window.cjs",
     "test:ui:image": "npm run build && node tests/image-window.cjs",
     "test:ui:csv": "npm run build && node tests/csv-window.cjs",
+    "test:ui:all": "npm run test:ui && npm run test:ui:search && npm run test:ui:items && npm run test:ui:technical && npm run test:ui:enrichment && npm run test:ui:pdf && npm run test:ui:product && npm run test:ui:planner && npm run test:ui:backup && npm run test:ui:image && npm run test:ui:csv",
     "test:ui": "npm run build && node tests/window.cjs"
   },
   "dependencies": {

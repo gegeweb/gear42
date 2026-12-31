@@ -1,0 +1,77 @@
+name: Qualification multiplateforme
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-tests:
+    name: Métier et compilation · ${{ matrix.os }} · Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2025, ubuntu-24.04]
+        node: [24.24.0]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm install --global npm@11.6.2
+      - run: |
+          mkdir -p .qualification-logs
+          npm ci --foreground-scripts 2>&1 | tee .qualification-logs/npm-ci.log
+        shell: bash
+      - run: |
+          node -e "const fs=require('node:fs'); const electron=require('electron'); if(!fs.existsSync(electron)) throw new Error('Electron runtime install is incomplete: '+electron)" 2>&1 | tee .qualification-logs/electron-runtime-install.log
+        shell: bash
+      - run: node scripts/measure-qualification.cjs npm test
+      - run: node scripts/measure-qualification.cjs npm run build
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualification-${{ runner.os }}-node-${{ matrix.node }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .qualification-logs/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  electron-ui:
+    name: Parcours Electron · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, windows-2025, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.24.0
+          cache: npm
+      - run: npm install --global npm@11.6.2
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libnss3 libxss1 libxtst6 libatspi2.0-0 libsecret-1-0 libgbm1 libasound2t64
+      - run: |
+          mkdir -p .qualification-logs
+          npm ci --foreground-scripts 2>&1 | tee .qualification-logs/npm-ci.log
+        shell: bash
+      - run: |
+          node -e "const fs=require('node:fs'); const electron=require('electron'); if(!fs.existsSync(electron)) throw new Error('Electron runtime install is incomplete: '+electron)" 2>&1 | tee .qualification-logs/electron-runtime-install.log
+        shell: bash
+      - if: runner.os != 'Linux'
+        run: node scripts/measure-qualification.cjs npm run test:ui:all
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/measure-qualification.cjs npm run test:ui:all
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qualification-ui-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .qualification-logs/*.log
+          if-no-files-found: warn
+          retention-days: 14

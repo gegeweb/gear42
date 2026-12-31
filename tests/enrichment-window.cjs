@@ -1,5 +1,5 @@
 const assert = require("node:assert/strict");
-const { _electron } = require("playwright-core");
+const { launchElectron } = require("./electron-launch.cjs");
 const { createServer } = require("node:http");
 const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
@@ -161,7 +161,7 @@ async function launch() {
   env.GEAR42_ENRICHMENT_E2E = "1";
   env.GEAR42_ENRICHMENT_E2E_ORIGIN = providerOrigin;
   env.GEAR42_ENRICHMENT_TEST_KEYS = keys;
-  const app = await _electron.launch({
+  const app = await launchElectron({
     args: [`--user-data-dir=${root}`, "."],
     env,
     timeout: 15000,

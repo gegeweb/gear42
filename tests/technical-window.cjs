@@ -1,4 +1,4 @@
-const { _electron } = require("playwright-core");
+const { launchElectron } = require("./electron-launch.cjs");
 const { mkdtempSync, rmSync } = require("node:fs");
 const root = mkdtempSync(
   require("node:path").join(require("node:os").tmpdir(), "gear42-tech-"),
@@ -48,7 +48,7 @@ function enrich() {
 async function run(en) {
   const appEnvironment = { ...process.env };
   delete appEnvironment.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({
+  const app = await launchElectron({
     args: ["--user-data-dir=" + root, "."],
     env: appEnvironment,
     timeout: 12000,

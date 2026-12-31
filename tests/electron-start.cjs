@@ -85,6 +85,40 @@ test("Electron development runtime is copied and reused by version without touch
       "data",
     );
 
+    fs.rmSync(path.join(copiedCurrent, "Resources", "icudtl.dat"));
+    const repaired = prepareRuntime(
+      source,
+      path.join(userData, "DevelopmentRuntime"),
+      executable,
+    );
+    assert.equal(repaired.targetDist, first.targetDist);
+    assert.equal(
+      fs.readFileSync(
+        path.join(
+          repaired.targetDist,
+          "Electron.app",
+          "Contents",
+          "Frameworks",
+          "Electron Framework.framework",
+          "Versions",
+          "Current",
+          "Resources",
+          "icudtl.dat",
+        ),
+        "utf8",
+      ),
+      "icu data",
+    );
+    assert.equal(
+      JSON.parse(
+        fs.readFileSync(
+          path.join(repaired.targetDist, ".gear42-ready"),
+          "utf8",
+        ),
+      ).format,
+      "gear42-electron-runtime-v5",
+    );
+
     fs.writeFileSync(path.join(source, "version"), "46.0.0\n");
     const upgraded = prepareRuntime(
       source,
