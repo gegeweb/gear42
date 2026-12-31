@@ -614,6 +614,7 @@ export function upgrade(path: string) {
   const clone = join(work, "source.sqlite");
   const original = join(work, "original.sqlite");
   const lock = new DB(path);
+  let lockOpen = true;
   try {
     // Fold committed WAL pages into the database before copying or replacing it.
     if (
@@ -702,6 +703,11 @@ export function upgrade(path: string) {
     inspect(candidate, validate);
     linkSync(path, original);
     writeFileSync(marker, work, { flag: "wx", flush: true });
+    // Windows does not allow replacing a database file while SQLite holds it open.
+    // The marker keeps cooperating Gear42 processes from opening it during the swap.
+    lock.exec("ROLLBACK");
+    lock.close();
+    lockOpen = false;
     try {
       renameSync(candidate, path);
       inspect(path, validate);
@@ -716,13 +722,15 @@ export function upgrade(path: string) {
       );
       unlinkSync(marker);
     } catch (error) {
-      if (!existsSync(candidate)) renameSync(original, path);
-      lock.exec("ROLLBACK");
+      if (!existsSync(candidate)) {
+        if (existsSync(path)) unlinkSync(path);
+        renameSync(original, path);
+      }
       equal(inspect(path, snapshot), baseline);
       unlinkSync(marker);
       throw error;
     }
   } finally {
-    lock.close();
+    if (lockOpen) lock.close();
   }
 }

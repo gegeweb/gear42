@@ -9,7 +9,7 @@
   "scripts": {
     "build": "tsc && node scripts/copy-workers.cjs && vite build --base=./ --outDir dist/web",
     "start": "npm run build && node scripts/start-electron.cjs",
-    "test": "tsc && node --test tests/catalog.cjs tests/catalog-backup.cjs tests/catalog-items.cjs tests/migration.cjs tests/registry.cjs tests/enrichment.cjs tests/electron-start.cjs tests/presentation.cjs tests/history.cjs tests/search.cjs tests/schema-v3.cjs tests/measures.cjs tests/nomenclature.cjs tests/answers.cjs tests/image.cjs tests/csv.cjs tests/xlsx.cjs tests/freight-calculator.cjs tests/compatibility.cjs tests/planner.cjs",
+    "test": "tsc && node scripts/copy-workers.cjs && node --test tests/catalog.cjs tests/catalog-backup.cjs tests/catalog-items.cjs tests/migration.cjs tests/registry.cjs tests/enrichment.cjs tests/electron-start.cjs tests/presentation.cjs tests/history.cjs tests/search.cjs tests/schema-v3.cjs tests/measures.cjs tests/nomenclature.cjs tests/answers.cjs tests/image.cjs tests/csv.cjs tests/xlsx.cjs tests/freight-calculator.cjs tests/compatibility.cjs tests/planner.cjs",
     "test:ui:search": "npm run build && node tests/search-window.cjs",
     "test:ui:items": "npm run build && node tests/catalog-items-window.cjs",
     "test:ui:technical": "npm run build && node tests/technical-window.cjs",

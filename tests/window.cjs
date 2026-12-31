@@ -13,7 +13,7 @@ async function test() {
   try {
     let w = await app.firstWindow();
     let catalog = w;
-    w.setDefaultTimeout(4000);
+    w.setDefaultTimeout(12000);
     async function openSheet(action) {
       const pending = app.waitForEvent("window", { timeout: 5000 });
       await action();

@@ -63,7 +63,8 @@ function runtimeManifest(root) {
       const relative = path.relative(root, absolute).split(path.sep).join("/");
       if (relative === ".gear42-ready") continue;
       const stats = fs.lstatSync(absolute);
-      const mode = stats.mode & 0o777;
+      // Windows does not preserve POSIX mode bits when copying distributions.
+      const mode = process.platform === "win32" ? 0 : stats.mode & 0o777;
       if (entry.isSymbolicLink()) {
         const destination = fs.realpathSync(absolute);
         const internal = path.relative(realRoot, destination);
