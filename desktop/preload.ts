@@ -44,6 +44,21 @@ const bridge: Bridge = {
   backupCatalog: () => ipcRenderer.invoke("backupCatalog"),
   restoreCatalog: () => ipcRenderer.invoke("restoreCatalog"),
   appVersion: () => ipcRenderer.invoke("appVersion"),
+  enrichmentCredentialStatus: () =>
+    ipcRenderer.invoke("enrichmentCredentialStatus"),
+  importEnrichmentCredentials: () =>
+    ipcRenderer.invoke("importEnrichmentCredentials"),
+  removeEnrichmentCredential: (provider) =>
+    ipcRenderer.invoke("removeEnrichmentCredential", provider),
+  enrichmentPreview: (request) =>
+    ipcRenderer.invoke("enrichmentPreview", request),
+  openEnrichmentSource: (url) =>
+    ipcRenderer.invoke("openEnrichmentSource", url),
+  cancelEnrichment: (requestId) =>
+    ipcRenderer.invoke("cancelEnrichment", requestId),
+  enrichmentModel: () => ipcRenderer.invoke("enrichmentModel"),
+  setEnrichmentModel: (model) =>
+    ipcRenderer.invoke("setEnrichmentModel", model),
   exchangeCurrent: () => ipcRenderer.invoke("exchangeCurrent"),
   closeExchange: () => ipcRenderer.invoke("closeExchange"),
   onExchangeState: (callback) => {

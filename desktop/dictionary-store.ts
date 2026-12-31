@@ -103,7 +103,8 @@ export function writeDictionary(db: DB, edit: DictionaryEdit, dir: Directory) {
     rows = dir.dictionary;
   if (!categories.includes(cat)) throw Error("Invalid category");
   const old = rows.find((r) => r.category === cat && r.id === e.id);
-  if ((e.id && !old) || old?.merged) throw Error("Unknown or merged entry");
+  if ((e.id && !old && !edit.fromEnrichment) || old?.merged)
+    throw Error("Unknown or merged entry");
   const id = e.id || randomUUID(),
     name = clean(e.name),
     en = clean(e.en),

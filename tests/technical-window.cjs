@@ -46,8 +46,11 @@ function enrich() {
   }
 }
 async function run(en) {
+  const appEnvironment = { ...process.env };
+  delete appEnvironment.ELECTRON_RUN_AS_NODE;
   const app = await _electron.launch({
     args: ["--user-data-dir=" + root, "."],
+    env: appEnvironment,
     timeout: 12000,
   });
   try {

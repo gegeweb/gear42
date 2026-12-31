@@ -8,7 +8,16 @@ import {
 } from "./internal-sheet";
 import { exportSheet } from "./internal-pdf";
 import { mergeSession } from "./history";
-import { app, BrowserWindow, Menu, ipcMain, dialog, screen } from "electron";
+import {
+  app,
+  BrowserWindow,
+  Menu,
+  ipcMain,
+  dialog,
+  shell,
+  screen,
+  safeStorage,
+} from "electron";
 import { join } from "node:path";
 import { basename } from "node:path";
 import {
@@ -24,11 +33,63 @@ import {
 import { randomUUID } from "node:crypto";
 import { SQLite } from "./sqlite";
 import { Service, Locale, DemoState, WindowState } from "./service";
+import { EnrichmentSecrets, credentialsPath } from "./enrichment-secrets";
+import { EnrichmentPreferences } from "./enrichment-preferences";
+import { fieldIds } from "./presentation";
+import {
+  contentHash,
+  extractWithOpenAI,
+  officialHttpsUrl,
+  searchLangSearch,
+  selectRelevantSources,
+  timeoutDiagnostic,
+  validDomain,
+  validateItemMatch,
+  type PropertyTarget,
+} from "./enrichment";
 app.setName("Gear42");
 app.whenReady().then(() => {
   const root = join(app.getPath("userData"), "catalogs");
   const repo = new SQLite(root);
   const service = new Service(repo);
+  const secrets = new EnrichmentSecrets(
+    credentialsPath(app.getPath("userData")),
+    safeStorage,
+    process.platform,
+  );
+  const enrichmentPreferences = new EnrichmentPreferences(
+    join(app.getPath("userData"), "enrichment", "preferences.json"),
+  );
+  const enrichmentRequests = new Map<
+    Electron.WebContents,
+    { controller: AbortController; requestId: string }
+  >();
+  const enrichmentE2E =
+    !app.isPackaged && process.env.GEAR42_ENRICHMENT_E2E === "1";
+  const enrichmentTestOrigin = enrichmentE2E
+    ? (() => {
+        const url = new URL(process.env.GEAR42_ENRICHMENT_E2E_ORIGIN ?? "");
+        if (
+          url.protocol !== "http:" ||
+          url.hostname !== "127.0.0.1" ||
+          !url.port ||
+          url.pathname !== "/" ||
+          url.search ||
+          url.hash ||
+          url.username ||
+          url.password
+        )
+          throw Error("Invalid enrichment test origin");
+        return url.origin;
+      })()
+    : "";
+  const enrichmentFetch: typeof fetch = enrichmentE2E
+    ? (input, init) => {
+        const path = new URL(String(input)).pathname;
+        return fetch(enrichmentTestOrigin + path, init);
+      }
+    : fetch;
+  const lastEnrichmentByArticle = new Map<string, number>();
   function makeWindow(article = false) {
     const win = new BrowserWindow({
       width: article ? 940 : 1180,
@@ -46,13 +107,405 @@ app.whenReady().then(() => {
     const page = win.webContents;
     page.setWindowOpenHandler(() => ({ action: "deny" }));
     page.on("will-navigate", (e) => e.preventDefault());
+    page.on("destroyed", () => {
+      enrichmentRequests.get(page)?.controller.abort();
+      enrichmentRequests.delete(page);
+    });
     return win;
   }
   const win = makeWindow(),
     page = win.webContents;
+  function enrichmentCaller(e: Electron.IpcMainInvokeEvent) {
+    if (
+      e.senderFrame !== e.sender.mainFrame ||
+      (e.sender !== page && !sheets.has(e.sender))
+    )
+      throw Error("Forbidden");
+  }
   ipcMain.handle("appVersion", (e) => {
     if (e.senderFrame !== page.mainFrame) throw Error("Forbidden");
     return app.getVersion();
+  });
+  ipcMain.handle("enrichmentCredentialStatus", async (e) => {
+    enrichmentCaller(e);
+    return secrets.status();
+  });
+  ipcMain.handle("importEnrichmentCredentials", async (e) => {
+    enrichmentCaller(e);
+    if (!(await safeStorage.isAsyncEncryptionAvailable()))
+      throw Error("Secure credential storage unavailable");
+    if (
+      process.platform === "linux" &&
+      safeStorage.getSelectedStorageBackend() === "basic_text"
+    )
+      throw Error("Secure credential storage unavailable");
+    const testFile =
+      enrichmentE2E && process.env.GEAR42_ENRICHMENT_TEST_KEYS
+        ? process.env.GEAR42_ENRICHMENT_TEST_KEYS
+        : undefined;
+    const selected = testFile
+      ? { canceled: false, filePaths: [testFile] }
+      : await dialog.showOpenDialog(
+          BrowserWindow.fromWebContents(e.sender) ?? win,
+          {
+            title:
+              locale === "fr"
+                ? "Choisir un fichier de clés API local"
+                : "Choose a local API keys file",
+            properties: ["openFile"],
+            filters: [{ name: "JSON", extensions: ["json"] }],
+          },
+        );
+    if (selected.canceled || !selected.filePaths[0]) return secrets.status();
+    const path = selected.filePaths[0];
+    if (statSync(path).size > 16384) throw Error("Credential file too large");
+    const value = JSON.parse(readFileSync(path, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    if (
+      !value ||
+      typeof value !== "object" ||
+      Array.isArray(value) ||
+      Object.keys(value).some((key) => !["langsearch", "openai"].includes(key))
+    )
+      throw Error("Invalid credential file");
+    await secrets.set({
+      ...(typeof value.langsearch === "string"
+        ? { langsearch: value.langsearch }
+        : {}),
+      ...(typeof value.openai === "string" ? { openai: value.openai } : {}),
+    });
+    return secrets.status();
+  });
+  ipcMain.handle("removeEnrichmentCredential", async (e, provider) => {
+    enrichmentCaller(e);
+    if (provider !== "langsearch" && provider !== "openai")
+      throw Error("Invalid provider");
+    await secrets.remove(provider);
+    return secrets.status();
+  });
+  ipcMain.handle("enrichmentModel", (e) => {
+    enrichmentCaller(e);
+    return enrichmentPreferences.getModel();
+  });
+  ipcMain.handle("openEnrichmentSource", async (e, value) => {
+    const sheet = sheetFor(e);
+    if (!sheet.article || typeof value !== "string") throw Error("Forbidden");
+    const snapshot = state(sheet.db, sheet.article).catalog;
+    const article = snapshot.articles.find((item) => item.id === sheet.article);
+    const brand = snapshot.directory.brand.find(
+      (item) => item.id === article?.identification?.brandId,
+    );
+    const url = officialHttpsUrl(value, brand?.officialDomain ?? "");
+    if (!url) throw Error("Invalid official source URL");
+    await shell.openExternal(url);
+    return true;
+  });
+  ipcMain.handle("setEnrichmentModel", (e, model) => {
+    enrichmentCaller(e);
+    return enrichmentPreferences.setModel(model);
+  });
+  ipcMain.handle("cancelEnrichment", (e, requestId) => {
+    const sheet = sheetFor(e);
+    const current = enrichmentRequests.get(e.sender);
+    if (current && current.requestId === requestId) current.controller.abort();
+    return !!current && current.requestId === requestId && !!sheet.article;
+  });
+  ipcMain.handle("enrichmentPreview", async (e, request) => {
+    const sheet = sheetFor(e);
+    if (enrichmentRequests.has(e.sender))
+      throw Error("Enrichment already running");
+    const controller = new AbortController();
+    enrichmentRequests.set(e.sender, {
+      controller,
+      requestId: String(request?.requestId ?? ""),
+    });
+    try {
+      if (
+        !request ||
+        typeof request.requestId !== "string" ||
+        request.articleId !== sheet.article ||
+        !Number.isSafeInteger(request.expectedRevision) ||
+        !Array.isArray(request.propertyIds) ||
+        request.propertyIds.length < 1 ||
+        request.propertyIds.length > 100 ||
+        new Set(request.propertyIds).size !== request.propertyIds.length ||
+        request.propertyIds.some((id: unknown) => typeof id !== "string")
+      )
+        throw Error("Invalid enrichment request");
+      const snapshot = state(sheet.db, sheet.article).catalog;
+      const article = snapshot.articles.find(
+        (item) => item.id === sheet.article,
+      );
+      if (!article || article.revision !== request.expectedRevision)
+        throw Error("Stale enrichment article");
+      const brand = snapshot.directory.brand.find(
+        (item) => item.id === article.identification?.brandId,
+      );
+      const domain = validDomain(brand?.officialDomain ?? "");
+      if (!domain) throw Error("No official manufacturer domain configured");
+      const definitions = snapshot.directory.dictionary.filter(
+        (item) =>
+          item.category === "property" &&
+          !item.archived &&
+          item.id !== fieldIds.net_kg &&
+          request.propertyIds.includes(item.id),
+      );
+      if (definitions.length !== request.propertyIds.length)
+        throw Error("Unknown enrichment property");
+      const targets: PropertyTarget[] = definitions.flatMap(
+        (definition): PropertyTarget[] =>
+          definition.kind === "compound"
+            ? definition.policy.roles.map((role) => {
+                const child = snapshot.directory.dictionary.find(
+                  (item) =>
+                    item.id === role.property && item.category === "property",
+                );
+                if (!child) throw Error("Invalid compound property role");
+                return {
+                  id: child.id,
+                  roleId: role.id,
+                  label: child.name,
+                  kind: child.kind,
+                  unitCodes: snapshot.directory.units
+                    .filter((unit) => unit.quantity === child.quantity)
+                    .map((unit) => unit.code),
+                  allowedValues: snapshot.directory.dictionary
+                    .filter(
+                      (option) =>
+                        option.category === "option" &&
+                        option.list === child.list,
+                    )
+                    .slice(0, 25)
+                    .map((option) => option.name.slice(0, 60)),
+                };
+              })
+            : [
+                {
+                  id: definition.id,
+                  roleId: null,
+                  label: definition.name,
+                  kind: definition.kind,
+                  unitCodes: snapshot.directory.units
+                    .filter((unit) => unit.quantity === definition.quantity)
+                    .map((unit) => unit.code),
+                  allowedValues: snapshot.directory.dictionary
+                    .filter(
+                      (option) =>
+                        option.list === definition.list &&
+                        option.category === "option",
+                    )
+                    .slice(0, 25)
+                    .map((option) => option.name.slice(0, 60)),
+                },
+              ],
+      );
+      if (!targets.length || targets.length > 200)
+        throw Error("Invalid enrichment target count");
+      const model = enrichmentPreferences.getModel();
+      const identity = article.identification!;
+      if (!identity.model.trim()) throw Error("Manufacturer model is required");
+      const query = [
+        `site:${domain}`,
+        `"${identity.model}"`,
+        identity.sku ? `"${identity.sku}"` : "",
+        identity.family ? `"${identity.family}"` : "",
+        ...definitions.map((item) => item.name),
+        "manufacturer specifications manual datasheet",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const queryDigest = contentHash(
+        JSON.stringify({
+          domain,
+          query,
+          identity: [identity.brand, identity.model, identity.sku],
+          targets,
+          model,
+          providers: [
+            "langsearch-web-search-v1",
+            "openai-responses-json-schema-v2-discovery",
+          ],
+        }),
+      );
+      const cached = sheet.db.cachedEnrichmentPreview(
+        article.id,
+        article.revision!,
+        queryDigest,
+      );
+      if (cached && !request.forceRefresh)
+        return {
+          ...cached,
+          itemMatch: validateItemMatch(
+            cached.itemMatch,
+            {
+              brand: identity.brand,
+              model: identity.model,
+              sku: identity.sku,
+              variant: "",
+            },
+            cached.sources,
+          ),
+        };
+      if (
+        enrichmentRequests.size > 2 ||
+        Date.now() - (lastEnrichmentByArticle.get(article.id) ?? 0) < 10_000
+      )
+        throw Error("Enrichment rate limit reached");
+      const langsearchKey = await secrets.get("langsearch");
+      const openaiKey = await secrets.get("openai");
+      if (!langsearchKey || !openaiKey)
+        throw Error("Enrichment providers not configured");
+      lastEnrichmentByArticle.set(article.id, Date.now());
+      const searchTimeoutMs = 60_000;
+      const searchSignal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(searchTimeoutMs),
+      ]);
+      const started = performance.now();
+      const searchStarted = performance.now();
+      let search: Awaited<ReturnType<typeof searchLangSearch>>;
+      try {
+        search = await searchLangSearch(
+          langsearchKey,
+          { query, domain, count: 3, maxCharacters: 2500 },
+          searchSignal,
+          enrichmentFetch,
+        );
+      } catch (error) {
+        const diagnostic = timeoutDiagnostic(
+          "LangSearch",
+          searchSignal.reason,
+          searchTimeoutMs,
+        );
+        if (diagnostic) throw Error(diagnostic);
+        throw error;
+      }
+      const searchDurationMs = Math.round(performance.now() - searchStarted);
+      const sources = selectRelevantSources(
+        search.sources.filter((source) => source.text.trim()),
+        identity.model,
+      );
+      if (!sources.length) throw Error("No official source text found");
+      const extractionStarted = performance.now();
+      const extractionTimeoutMs = 90_000;
+      const extractionSignal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(extractionTimeoutMs),
+      ]);
+      let extraction: Awaited<ReturnType<typeof extractWithOpenAI>>;
+      try {
+        extraction = await extractWithOpenAI(
+          openaiKey,
+          {
+            model,
+            domain,
+            identity: {
+              brand: identity.brand,
+              model: identity.model,
+              sku: identity.sku,
+              variant: "",
+            },
+            targets,
+            sources,
+          },
+          extractionSignal,
+          enrichmentFetch,
+        );
+      } catch (error) {
+        const diagnostic = timeoutDiagnostic(
+          "OpenAI",
+          extractionSignal.reason,
+          extractionTimeoutMs,
+        );
+        if (diagnostic) throw Error(diagnostic);
+        throw error;
+      }
+      const extractionDurationMs = Math.round(
+        performance.now() - extractionStarted,
+      );
+      const totalDurationMs = Math.round(performance.now() - started);
+      const sessionId = randomUUID();
+      const now = new Date().toISOString();
+      const storedIds = sheet.db.storeEnrichmentPreview({
+        sessionId,
+        articleId: article.id,
+        expectedRevision: article.revision!,
+        searchProvider: "langsearch",
+        extractionProvider: "openai",
+        model,
+        queryDigest,
+        usage: {
+          langsearchInput: search.inputTokens,
+          langsearchOutput: search.outputTokens,
+          openaiInput: extraction.inputTokens,
+          openaiCachedInput: extraction.cachedInputTokens,
+          openaiOutput: extraction.outputTokens,
+          openaiReasoning: extraction.reasoningTokens,
+          effectiveModel: extraction.effectiveModel,
+          requests: { langsearch: 1, openai: 1 },
+          searchDurationMs,
+          extractionDurationMs,
+          totalDurationMs,
+          costEstimateUsd: null,
+          costEstimateNote:
+            "No current account rate card configured; consult provider billing usage.",
+          itemMatch: extraction.item_match,
+        },
+        sources: sources.map((source) => ({
+          ...source,
+          contentHash: source.contentHash || contentHash(source.text),
+          consultedAt: now,
+        })),
+        proposals: extraction.properties,
+        discoveredProperties: extraction.discovered_properties,
+        now,
+      });
+      return {
+        cacheHit: false,
+        sessionId,
+        articleId: article.id,
+        revision: article.revision,
+        model,
+        itemMatch: extraction.item_match,
+        sources: sources.map((source) => ({ ...source, consultedAt: now })),
+        proposals: extraction.properties.map((proposal, index) => ({
+          id: storedIds.ids[index],
+          ...proposal,
+        })),
+        discoveredProperties: extraction.discovered_properties.map(
+          (candidate, index) => ({
+            id: storedIds.discoveryIds[index],
+            ...candidate,
+          }),
+        ),
+        usage: {
+          ...search,
+          openaiInput: extraction.inputTokens,
+          openaiCachedInput: extraction.cachedInputTokens,
+          openaiOutput: extraction.outputTokens,
+          openaiReasoning: extraction.reasoningTokens,
+          requests: { langsearch: 1, openai: 1 },
+          searchDurationMs,
+          extractionDurationMs,
+          totalDurationMs,
+          effectiveModel: extraction.effectiveModel,
+          costEstimateUsd: null,
+          costEstimateNote:
+            "No current account rate card configured; consult provider billing usage.",
+        },
+      };
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message.includes("timed out after 30 seconds")
+      )
+        console.error("[enrichment] " + error.message);
+      throw error;
+    } finally {
+      enrichmentRequests.delete(e.sender);
+    }
   });
   let locale: Locale = "fr";
   function menu(lang: Locale) {
@@ -568,7 +1021,9 @@ app.whenReady().then(() => {
       if (!previous || version > latest.version) throw Error("Stale draft");
       demo = mergeSession(previous, demo, latest.demo);
     }
-    if (data) new Service(db).update(article, data);
+    if (data) {
+      new Service(db).update(article, data);
+    }
     sessions.set(catalog, { version: latest.version + 1, demo });
     const snapshot = state(db);
     notify(snapshot, e.sender);
@@ -662,7 +1117,8 @@ app.whenReady().then(() => {
         const { db } = sheetFor(e);
         const edit = args[0];
         if (edit?.section !== "dictionary") throw Error("Forbidden");
-        const result = new Service(db).manage({ ...edit, fromSheet: true });
+        const { fromEnrichment: _fromEnrichment, ...safeEdit } = edit;
+        const result = new Service(db).manage({ ...safeEdit, fromSheet: true });
         notify(state(db));
         return result;
       }

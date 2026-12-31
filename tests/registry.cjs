@@ -124,6 +124,29 @@ test("mask components, explicit generation, permanent aliases and stable brand I
   repo.close();
   assert.deepEqual(service.open(c.id), renamed);
 });
+
+test("manufacturer domain is saved per brand and validated as a hostname", (t) => {
+  const { c, edit, db } = setup(t);
+  const brand = c.directory.brand[0];
+  const saved = edit("brand", {
+    ...brand,
+    officialDomain: "www.maker.example",
+  });
+  assert.equal(
+    saved.directory.brand.find((item) => item.id === brand.id).officialDomain,
+    "www.maker.example",
+  );
+  assert.equal(
+    db.prepare("SELECT official_domain FROM brand WHERE id=?").get(brand.id)
+      .official_domain,
+    "www.maker.example",
+  );
+  assert.throws(
+    () =>
+      edit("brand", { ...brand, officialDomain: "https://maker.example/path" }),
+    /Invalid official domain/,
+  );
+});
 test("keyword visibility and source impact are journaled and protected", (t) => {
   const { c, service, edit, db } = setup(t);
   const generic = c.directory.keyword.find((k) => k.system === "generic");

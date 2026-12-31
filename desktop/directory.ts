@@ -12,6 +12,7 @@ export type Entry = {
   visibility: "internal" | "public";
   system: string;
   kind: string;
+  officialDomain: string;
 };
 export const sections = [
   "family",
@@ -50,6 +51,7 @@ export function blank(): Entry {
     visibility: "internal",
     system: "",
     kind: "other",
+    officialDomain: "",
   };
 }
 export function generate(

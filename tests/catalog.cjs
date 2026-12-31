@@ -115,7 +115,7 @@ test("catalog isolation, persistence and validation", (t) => {
   const db = new (require("node:sqlite").DatabaseSync)(
     join(root, a.id, "catalog.sqlite"),
   );
-  db.exec("PRAGMA user_version=14");
+  db.exec("PRAGMA user_version=16");
   db.close();
   assert.throws(() => service.open(a.id), /Unsupported/);
 });

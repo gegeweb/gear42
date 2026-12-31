@@ -115,6 +115,7 @@ export type Photo = {
 };
 export type Details = {
   enrichment?: import("./excerpt").Decision[];
+  enrichmentDefinitions?: import("./dictionary").Definition[];
   image?: Photo | null;
   impedanceMeta?: import("./answers").Meta;
   answers?: Answer[];
@@ -219,6 +220,7 @@ export class Service {
       impedanceMeta: data.impedanceMeta,
       answers: data.answers,
       enrichment: data.enrichment,
+      enrichmentDefinitions: data.enrichmentDefinitions,
       nomenclature: data.nomenclature,
       physical: data.physical,
       restore: data.restore,
@@ -786,6 +788,34 @@ export type Bridge = {
   backupCatalog: () => Promise<string | undefined>;
   restoreCatalog: () => Promise<WindowState | undefined>;
   appVersion: () => Promise<string>;
+  enrichmentCredentialStatus: () => Promise<{
+    available: boolean;
+    langsearch: boolean;
+    openai: boolean;
+  }>;
+  importEnrichmentCredentials: () => Promise<{
+    available: boolean;
+    langsearch: boolean;
+    openai: boolean;
+  }>;
+  removeEnrichmentCredential: (
+    provider: import("./enrichment-secrets").SecretProvider,
+  ) => Promise<{ available: boolean; langsearch: boolean; openai: boolean }>;
+  enrichmentPreview: (request: {
+    requestId: string;
+    articleId: string;
+    expectedRevision: number;
+    propertyIds: string[];
+    forceRefresh?: boolean;
+  }) => Promise<import("./enrichment").StoredPreviewResult>;
+  openEnrichmentSource: (url: string) => Promise<boolean>;
+  cancelEnrichment: (requestId: string) => Promise<boolean>;
+  enrichmentModel: () => Promise<
+    import("./enrichment-preferences").ExtractionModel
+  >;
+  setEnrichmentModel: (
+    model: import("./enrichment-preferences").ExtractionModel,
+  ) => Promise<import("./enrichment-preferences").ExtractionModel>;
   exchangeCurrent: () => Promise<WindowState>;
   closeExchange: () => Promise<void>;
   onExchangeState: (callback: (state: WindowState) => void) => void;

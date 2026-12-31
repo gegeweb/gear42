@@ -21,6 +21,7 @@ import {
   legacyText,
 } from "./presentation-store";
 import { generate } from "./directory";
+import { writeDictionary } from "./dictionary-store";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync as DB } from "node:sqlite";
 import type { Details, Identification, Snapshot } from "./service";
@@ -482,7 +483,37 @@ export function save(
         now,
         id,
       );
-    const dir = readDirectory();
+    let dir = readDirectory();
+    const newDefinitions = data.enrichmentDefinitions ?? [];
+    if (newDefinitions.length > 50)
+      throw Error("Too many enrichment properties");
+    for (const definition of newDefinitions) {
+      if (
+        definition.category !== "property" ||
+        !uuid.test(definition.id) ||
+        !definition.code.startsWith("enrichment_") ||
+        definition.kind !== "text" ||
+        definition.multiple ||
+        definition.translatable ||
+        definition.policy.formula ||
+        definition.policy.roles.length ||
+        dir.dictionary.some((item) => item.id === definition.id)
+      )
+        throw Error("Invalid enrichment property definition");
+      writeDictionary(
+        db,
+        {
+          section: "dictionary",
+          catalog: "enrichment",
+          token: currentToken(),
+          entry: definition,
+          confirmed: true,
+          fromEnrichment: true,
+        },
+        dir,
+      );
+      dir = readDirectory();
+    }
     const priorAssessment = assess(
       dir,
       old,
@@ -493,6 +524,8 @@ export function save(
     );
     const previous = priorAssessment.rows;
     const edits = data.nomenclature?.changes ?? {};
+    if (newDefinitions.some((definition) => !edits[definition.id]))
+      throw Error("New enrichment property needs an article rule");
     if (changed("family"))
       d.secondary = d.secondary.filter((f) => f !== d.family);
     for (const [property, rule] of Object.entries(edits))
@@ -614,6 +647,7 @@ export function save(
             to: d.family,
             before: beforeRules,
             after: afterRules,
+            newProperties: newDefinitions,
           }
         : undefined;
     if (changed("family") || changed("secondary"))
@@ -867,6 +901,79 @@ export function save(
     if (photoChanged)
       cleanup = storePhoto(db, mediaDir, id, data.image!, pending);
     const after = articles(db, id)[0];
+    for (const decision of data.enrichment ?? []) {
+      if (decision.method !== "assisted") continue;
+      const proposal = db
+        .prepare("SELECT session_id FROM enrichment_proposal WHERE id=?")
+        .get(decision.id);
+      if (!proposal) {
+        const discovery = db
+          .prepare(
+            "SELECT session_id FROM enrichment_discovery_proposal WHERE id=?",
+          )
+          .get(decision.id);
+        if (!discovery) continue;
+        const created = decision.createdProperty === true;
+        const action = created
+          ? "create"
+          : decision.action === "accept"
+            ? "map"
+            : decision.action;
+        db.prepare(
+          "INSERT INTO enrichment_discovery_decision VALUES(?,?,?,?,?,?,?,?,?)",
+        ).run(
+          randomUUID(),
+          decision.id,
+          action,
+          decision.property || null,
+          created ? decision.property : null,
+          decision.date,
+          JSON.stringify({ value: decision.value }),
+          ["accept", "correct"].includes(decision.action)
+            ? after.revision
+            : null,
+          decision.reason || null,
+        );
+        const remaining = Number(
+          db
+            .prepare(
+              `SELECT
+                 (SELECT count(*) FROM enrichment_proposal p WHERE p.session_id=? AND NOT EXISTS(SELECT 1 FROM enrichment_decision d WHERE d.proposal_id=p.id)) +
+                 (SELECT count(*) FROM enrichment_discovery_proposal p WHERE p.session_id=? AND NOT EXISTS(SELECT 1 FROM enrichment_discovery_decision d WHERE d.proposal_id=p.id)) count`,
+            )
+            .get(discovery.session_id, discovery.session_id)!.count,
+        );
+        db.prepare("UPDATE enrichment_session SET status=? WHERE id=?").run(
+          remaining ? "partially_decided" : "completed",
+          discovery.session_id,
+        );
+        continue;
+      }
+      db.prepare("INSERT INTO enrichment_decision VALUES(?,?,?,?,?,?,?)").run(
+        randomUUID(),
+        decision.id,
+        decision.action,
+        decision.date,
+        decision.action === "correct"
+          ? JSON.stringify({ value: decision.value })
+          : null,
+        ["accept", "correct"].includes(decision.action) ? after.revision : null,
+        decision.reason || null,
+      );
+      const remaining = Number(
+        db
+          .prepare(
+            `SELECT
+               (SELECT count(*) FROM enrichment_proposal p WHERE p.session_id=? AND NOT EXISTS(SELECT 1 FROM enrichment_decision d WHERE d.proposal_id=p.id)) +
+               (SELECT count(*) FROM enrichment_discovery_proposal p WHERE p.session_id=? AND NOT EXISTS(SELECT 1 FROM enrichment_discovery_decision d WHERE d.proposal_id=p.id)) count`,
+          )
+          .get(proposal.session_id, proposal.session_id)!.count,
+      );
+      db.prepare("UPDATE enrichment_session SET status=? WHERE id=?").run(
+        remaining ? "partially_decided" : "completed",
+        proposal.session_id,
+      );
+    }
     if (
       !data.enrichment?.length &&
       !rulesChanged &&

@@ -170,10 +170,13 @@ async function run() {
     await openAssist();
     await click(sheet, "Lire un fichier fournisseur");
     const card = sheet
-      .locator(".assist section")
+      .locator(".assist section:not(.document-enrichment)")
       .filter({ hasText: "125 dB SPL" });
     await card.waitFor();
-    assert.equal(await sheet.locator(".assist section").count(), 1);
+    assert.equal(
+      await sheet.locator(".assist section:not(.document-enrichment)").count(),
+      1,
+    );
     await card.getByLabel("Correction avec unité").fill("124 dB SPL");
     await card.getByLabel("Motif").fill("Erratum fournisseur");
     await click(card, "Corriger dans le brouillon");

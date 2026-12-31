@@ -150,7 +150,7 @@ test("verified catalog backup restores as an independent catalog", (t) => {
   const manifest = verifyCatalogBackup(backup);
   assert.equal(manifest.catalogId, sourceId);
   assert.equal(manifest.catalogName, "Fictitious backup");
-  assert.equal(manifest.schemaVersion, 13);
+  assert.equal(manifest.schemaVersion, 15);
   assert.equal(
     fs.readFileSync(path.join(backup, "media", "proofs", "sample.txt"), "utf8"),
     "Fictitious evidence",
@@ -257,7 +257,7 @@ test("backup verifier refuses extra files, malformed manifests and symlinks", (t
   fs.cpSync(backup, future, { recursive: true });
   const { DatabaseSync } = require("node:sqlite");
   const futureDatabase = new DatabaseSync(path.join(future, "catalog.sqlite"));
-  futureDatabase.exec("PRAGMA user_version=14");
+  futureDatabase.exec("PRAGMA user_version=16");
   futureDatabase.close();
   const futureManifest = JSON.parse(
     fs.readFileSync(path.join(future, "manifest.json"), "utf8"),

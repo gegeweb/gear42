@@ -35,7 +35,7 @@ export function directory(db: DB): Directory {
       `SELECT f.id,x.label name,coalesce(y.label,'') en,coalesce(f.parent_id,'') parent,coalesce(f.short_code,'') short,f.position FROM family f JOIN family_label x ON x.family_id=f.id AND x.locale='fr' LEFT JOIN family_label y ON y.family_id=f.id AND y.locale='en' ORDER BY f.position,x.label,f.id`,
     ),
     brand: read(
-      "SELECT id,name,coalesce(short_code,'') short FROM brand ORDER BY name,id",
+      "SELECT id,name,coalesce(short_code,'') short,coalesce(official_domain,'') officialDomain FROM brand ORDER BY name,id",
     ),
     keyword: read(
       `SELECT k.id,x.label name,coalesce(y.label,'') en,coalesce(k.system_key,'') system,k.visibility FROM keyword k JOIN keyword_label x ON x.keyword_id=k.id AND x.locale='fr' LEFT JOIN keyword_label y ON y.keyword_id=k.id AND y.locale='en' ORDER BY x.label,k.id`,
@@ -219,11 +219,20 @@ export function editDirectory(db: DB, edit: Edit) {
         run("UPDATE catalog SET code_mask=?", name);
       } else if (section === "brand") {
         if (duplicate && !short) throw Error("Ambiguous brand");
+        const domain = e.officialDomain.trim().toLowerCase();
+        if (
+          domain &&
+          !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(
+            domain,
+          )
+        )
+          throw Error("Invalid official domain");
         run(
-          "INSERT INTO brand VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,short_code=excluded.short_code",
+          "INSERT INTO brand(id,name,short_code,official_domain) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,short_code=excluded.short_code,official_domain=excluded.official_domain",
           id,
           name,
           short,
+          domain || null,
         );
       } else if (section === "source") {
         run(

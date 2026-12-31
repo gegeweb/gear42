@@ -158,7 +158,7 @@ function validateManifest(value: unknown): Manifest {
     typeof manifest.appVersion !== "string" ||
     manifest.appVersion.length > 32 ||
     !Number.isSafeInteger(manifest.schemaVersion) ||
-    manifest.schemaVersion !== 13 ||
+    manifest.schemaVersion !== 15 ||
     !Array.isArray(manifest.files) ||
     manifest.files.length < 1 ||
     manifest.files.length > maxFiles
@@ -191,7 +191,7 @@ function inspectDatabase(path: string, expectedName: string) {
   const database = new DatabaseSync(path, { readOnly: true });
   try {
     if (
-      Number(database.prepare("PRAGMA user_version").get()!.user_version) !== 13
+      Number(database.prepare("PRAGMA user_version").get()!.user_version) !== 15
     )
       throw Error("Unsupported backup schema");
     if (
@@ -242,7 +242,7 @@ export function createCatalogBackup(
     schemaVersion: number;
   },
 ) {
-  if (!uuid.test(metadata.catalogId) || metadata.schemaVersion !== 13)
+  if (!uuid.test(metadata.catalogId) || metadata.schemaVersion !== 15)
     throw Error("Unsupported catalog backup source");
   const destinationParent = resolve(parent);
   const timestamp = new Date().toISOString().replaceAll(":", "-");

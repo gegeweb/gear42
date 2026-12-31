@@ -11,7 +11,7 @@ Catalogue de références techniques pour les métiers du spectacle, y compris l
 
 ## État du projet
 
-**Jalons locaux** — Les versions 0.5.0, 0.6.0, 0.7.0 et 0.8.0 sont validées localement ; 0.8 ajoute une sauvegarde vérifiable et une restauration non destructive. Le schéma SQLite courant est le 13. Le paquet n’est pas déclaré prêt pour diffusion publique. Les parcours d’interface ont été vérifiés sur macOS arm64 ; les autres plateformes restent à valider. Voir le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md) et les [étapes de développement](ROADMAP.md).
+**Jalons locaux** — Le jalon 0.9.0 permet d’enrichir une fiche depuis des sources fabricant, avec aperçu et décisions humaines. Les recettes réelles X8, Yamaha DM3 et L-Acoustics LA12X ont été exécutées; cache, décisions LA12X et persistance vérifiés. `npm start` compile puis transmet explicitement le chemin Gear42 au CLI Electron local. Sur macOS, il utilise une copie de développement persistante et régénérable de la distribution locale sous `~/Library/Application Support/Gear42/DevelopmentRuntime/`. Voir le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md), la [recette réelle](docs/proposition-enrichissement-assiste.md) et la [feuille de route](ROADMAP.md).
 
 La recette locale 0.8 a validé 131 tests métier et dix parcours Electron sur macOS arm64 ; les mesures et la portée des tests sont consignées dans [la feuille 0.8](docs/feuille-0.8.md). La clôture est enregistrée localement par commit et tag annoté `v0.8.0`, sans publication distante.
 
@@ -29,6 +29,8 @@ Dans ce répertoire sur le Mac de développement, activer les outils privés pou
 export PATH="$PWD/.tools/node_modules/.bin:$PWD/.tools:$PATH"
 npm start
 ```
+
+Le script vérifie `dist/desktop/main.js`, puis transmet à Electron le chemin absolu du dépôt Gear42. Sur macOS, si le runtime sous `node_modules` se fait tuer depuis ce dossier synchronisé, le script copie la distribution locale Electron dans `~/Library/Application Support/Gear42/DevelopmentRuntime/electron-<version>` et l’exécute depuis cet emplacement persistant. Les liens internes du bundle sont réécrits en liens relatifs vers la copie, pour que les ressources Chromium comme `icudtl.dat` soient résolues dans ce runtime autonome. La copie est créée une fois par version; elle n’altère ni la configuration système, ni les catalogues, ni les identifiants chiffrés. Le binaire source reste celui de la dépendance Electron installée dans le dépôt. La copie temporaire `/private/tmp/gear42-electron-app` et `ELECTRON_OVERRIDE_DIST_PATH` ne sont plus nécessaires. Une instance Electron ouverte sans chemin de projet peut capter le lancement singleton; fermer cette instance avant `npm start` et vérifier la fenêtre « Gear42 ».
 
 Sur une installation neuve, prévoir Node 24 et npm 11, puis exécuter `npm ci` avant `npm start`. Le dossier .tools est propre au poste et ignoré par Git.
 
@@ -62,20 +64,23 @@ Utiliser **⌘F** puis saisir un ou plusieurs débuts de mots. Chaque mot doit c
 
 ## Vérifications sur macOS arm64
 
-- `npm test` compile TypeScript et exécute les tests métier, notamment les migrations 1→13, la sauvegarde et la restauration contrôlées, les compatibilités et arbitrages persistants, la composition et la résolution de besoins, les configurations et pesées, les calculs de chargement, les publications PDF et les échanges CSV/XLSX.
+- `npm test` compile TypeScript et exécute les tests métier, notamment les migrations 1→15, la sauvegarde et la restauration contrôlées, les compatibilités et arbitrages persistants, la composition et la résolution de besoins, les configurations et pesées, les calculs de chargement, les publications PDF et les échanges CSV/XLSX.
 - `npm run build` compile le prototype et regroupe les ressources avec Vite.
 - `npm run test:ui:pdf` vérifie l’enrichissement depuis un extrait, un PDF et un CSV, la reprise des décisions et la création des PDF A4 FR/EN sur profil temporaire.
+- `npm run test:ui:enrichment` vérifie les fournisseurs simulés, le cache, la revue des propositions et leur persistance dans Electron.
 - `npm run test:ui:technical` vérifie la saisie, les KPI, l’aperçu FR/EN, le redémarrage et la reprise d’une cellule sur profil temporaire.
 - `npm run test:ui:search` vérifie la recherche, les filtres, la lecture exacte d’un QR et le passage aux archives dans un profil temporaire.
 - `npm run test:ui:items` vérifie la gestion des articles depuis la fenêtre principale dans un profil temporaire.
 - `npm run test:ui:csv` vérifie les dialogues natifs, la prévisualisation, la confirmation et l’import transactionnel dans un profil temporaire.
 - `npm run test:ui:planner` vérifie la composition d’un ensemble, la persistance d’une configuration de chargement et l’enregistrement d’une pesée dans Electron.
 - `npm run test:ui:backup` vérifie les dialogues de sauvegarde et de restauration ainsi que la création d’un catalogue indépendant dans Electron.
+- `npm run test:ui:image` vérifie le consentement, le crédit et l’usage des illustrations dans les fiches et PDF.
+- `npm run test:ui:product` vérifie les parcours de fiche produit PDF, pagination, erreurs, concurrence et revalidation.
 - `npm run test:ui` reconstruit puis ouvre Electron avec un profil temporaire. Le parcours vérifié couvre deux catalogues, le filtre Enceintes, le double-clic, la modification, le passage en anglais et au thème clair, la signature et le retour au premier catalogue.
 
 Le test graphique couvre également le brouillon partagé entre onglets, les mesures en français et anglais, la confirmation d’abandon et les onglets vides. Le test vérifie aussi le logo à roue dentée sur l’accueil, dans la barre principale et dans À propos, ainsi que son adaptation au thème système simulé.
 
-**Compatibilité** — Les catalogues des schémas 1 à 12 migrent vers le schéma 13. Fermer les autres instances au préalable. Une sauvegarde complète est conservée dans un dossier voisin caché `.migration-…/backup`. Voir les [contrôles et la reprise](docs/modele-0.3.md#4-exploitation-et-recette).
+**Compatibilité** — Les catalogues des schémas antérieurs migrent vers le schéma 15. Fermer les autres instances au préalable. Une sauvegarde complète est conservée dans un dossier voisin caché `.migration-…/backup`. Voir les [contrôles et la reprise](docs/modele-0.3.md#4-exploitation-et-recette).
 
 ## Essayer la maquette Identification
 

@@ -108,7 +108,7 @@ function Icon({ name }: { name: keyof typeof icons }) {
 export function ArticleDialog({
   enrich,
   item,
-  catalog,
+  catalog: baseCatalog,
   close,
   saved,
 }: {
@@ -126,6 +126,21 @@ export function ArticleDialog({
     ),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(false);
+  const [enrichmentDefinitions, setEnrichmentDefinitions] = useState<
+    import("../desktop/dictionary").Definition[]
+  >([]);
+  const catalog = enrichmentDefinitions.length
+    ? {
+        ...baseCatalog,
+        directory: {
+          ...baseCatalog.directory,
+          dictionary: [
+            ...baseCatalog.directory.dictionary,
+            ...enrichmentDefinitions,
+          ],
+        },
+      }
+    : baseCatalog;
   const t = (fr: string, en: string) => (catalog.locale === "fr" ? fr : en);
   const [journal, showJournal] = useState(false);
   const [start, setStart] = useState(item);
@@ -728,6 +743,7 @@ export function ArticleDialog({
             : "";
   function startEdit() {
     setAssistance({ decisions: [], lines: [] });
+    setEnrichmentDefinitions([]);
     setChangeId(crypto.randomUUID());
     setPhoto(item.image);
     stage(undefined);
@@ -810,6 +826,7 @@ export function ArticleDialog({
     update(original);
     setCopy(initial);
     setEditing(false);
+    setEnrichmentDefinitions([]);
     setError(false);
     choose(
       active === "identity" || active === "description" ? "overview" : active,
@@ -940,6 +957,9 @@ export function ArticleDialog({
                 rulesDirty || reclassifying || techChanged
                   ? { token: catalog.token, changes }
                   : undefined,
+              enrichmentDefinitions: enrichmentDefinitions.length
+                ? enrichmentDefinitions
+                : undefined,
               physical,
               changeId,
               skuException,
@@ -1012,6 +1032,7 @@ export function ArticleDialog({
 
       saved(next.catalog);
       setEditing(false);
+      setEnrichmentDefinitions([]);
       setError(false);
       choose(
         active === "identity" || active === "description" ? "overview" : active,
@@ -1357,6 +1378,17 @@ export function ArticleDialog({
                   settings: { ...r.local?.settings, ...settings },
                 })
               }
+              addProperty={(definition) => {
+                setEnrichmentDefinitions((previous) => [
+                  ...previous,
+                  definition,
+                ]);
+                applyRule(definition.id, {
+                  property: definition.id,
+                  mode: "add",
+                  settings: { requirement: "optional" },
+                });
+              }}
               change={(next) => {
                 setTech({ ...next, input: next.input });
                 setDraft({ ...draft, impedance: next.value });

@@ -79,6 +79,14 @@ const plannerDDL = readFileSync(
   join(__dirname, "../../docs/sql/migrate-v12-v13.sql"),
   "utf8",
 );
+const enrichmentDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v13-v14.sql"),
+  "utf8",
+);
+const discoveryDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v14-v15.sql"),
+  "utf8",
+);
 const imageDDL = readFileSync(
   join(__dirname, "../../docs/sql/migrate-v8-v9.sql"),
   "utf8",
@@ -117,7 +125,25 @@ function referenceSchemas() {
     db.exec(logisticsDDL);
     const v12 = structure(db);
     db.exec(plannerDDL);
-    return { v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13: structure(db) };
+    const v13 = structure(db);
+    db.exec(enrichmentDDL);
+    const v14 = structure(db);
+    db.exec(discoveryDDL);
+    return {
+      v3,
+      v4,
+      v5,
+      v6,
+      v7,
+      v8,
+      v9,
+      v10,
+      v11,
+      v12,
+      v13,
+      v14,
+      v15: structure(db),
+    };
   } finally {
     db.close();
   }
@@ -126,7 +152,7 @@ const schemas = referenceSchemas();
 
 function validateStructure(
   db: DB,
-  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13,
+  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15,
 ) {
   check(db);
   equal(structure(db), schemas[`v${v}`]);
@@ -183,8 +209,8 @@ function validateStructure(
 type Inventory = { digest: string; counts: Record<string, number> };
 function inventory(
   db: DB,
-  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13,
-  from: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12,
+  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15,
+  from: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14,
   previous?: Inventory,
 ): Inventory {
   const counts: Record<string, number> = {};
@@ -193,9 +219,11 @@ function inventory(
   for (const { type, name } of schemas[`v${from}`]) {
     if (type !== "table") continue;
     const sql =
-      name === "article_measure" && v >= 10 && from === 3
-        ? "SELECT m.article_id,i.impedance_ohm,m.net_kg,m.width_mm,m.height_mm,m.depth_mm,m.distributed_reason FROM article_measure m LEFT JOIN article_impedance i ON i.article_id=m.article_id ORDER BY m.rowid"
-        : 'SELECT * FROM "' + name + '" ORDER BY rowid';
+      name === "brand" && v >= 14 && from < 14
+        ? "SELECT id,name,short_code FROM brand ORDER BY rowid"
+        : name === "article_measure" && v >= 10 && from === 3
+          ? "SELECT m.article_id,i.impedance_ohm,m.net_kg,m.width_mm,m.height_mm,m.depth_mm,m.distributed_reason FROM article_measure m LEFT JOIN article_impedance i ON i.article_id=m.article_id ORDER BY m.rowid"
+          : 'SELECT * FROM "' + name + '" ORDER BY rowid';
     hash.update(String(name));
     const key = String(name);
     // New reference units append rows. Compare the entire original prefix.
@@ -565,13 +593,15 @@ export function upgrade(path: string) {
       n === 10 ||
       n === 11 ||
       n === 12 ||
-      n === 13
+      n === 13 ||
+      n === 14 ||
+      n === 15
     )
       validateStructure(db, n);
     else source(db);
     return n;
   });
-  if (v === 13) return;
+  if (v === 15) return;
   const dir = dirname(path);
   const fs = statfsSync(dir);
   if (fs.bavail * fs.bsize < size(dir) + statSync(path).size * 4 + 1048576)
@@ -598,8 +628,8 @@ export function upgrade(path: string) {
       fromVersion !== undefined
         ? inventory(
             db,
-            v as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12,
-            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12,
+            v as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15,
+            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14,
           )
         : source(db);
     const baseline = snapshot(lock);
@@ -616,6 +646,8 @@ export function upgrade(path: string) {
         if (v < 11) migrateRelations(db);
         if (v < 12) migrateLogistics(db);
         if (v < 13) db.exec(plannerDDL);
+        if (v < 14) db.exec(enrichmentDDL);
+        if (v < 15) db.exec(discoveryDDL);
       } finally {
         db.close();
       }
@@ -634,6 +666,8 @@ export function upgrade(path: string) {
           migrateRelations(db);
           migrateLogistics(db);
           db.exec(plannerDDL);
+          db.exec(enrichmentDDL);
+          db.exec(discoveryDDL);
         } finally {
           db.close();
         }
@@ -642,20 +676,20 @@ export function upgrade(path: string) {
       }
     }
     const validate = (db: DB) => {
-      equal(version(db), 13);
+      equal(version(db), 15);
       if ("digest" in baseline) {
         equal(
           inventory(
             db,
-            13,
-            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12,
+            15,
+            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14,
             baseline,
           ),
           baseline,
         );
         articles(db);
       } else {
-        validateStructure(db, 13);
+        validateStructure(db, 15);
         if (!converted) throw Error("Missing legacy snapshot");
         verify(db, converted);
       }
@@ -675,7 +709,7 @@ export function upgrade(path: string) {
         join(work, "report.json"),
         JSON.stringify({
           from: v,
-          to: 13,
+          to: 15,
           ...counts,
           verified: true,
         }),

@@ -17,18 +17,21 @@ export type EvidenceLine = {
   source: string;
   line: string;
   position: string;
-  method: "paste" | "file" | "pdf" | "catalog";
+  method: "paste" | "file" | "pdf" | "catalog" | "assisted";
   date: string;
 };
 export type Decision = EvidenceLine & {
   alternatives?: EvidenceLine[];
   id: string;
   property: string;
+  role?: string;
   name: string;
   previous: string;
   value: string;
   confidence: number;
   action: "accept" | "correct" | "reject" | "defer";
+  createdProperty?: boolean;
+  discovery?: boolean;
   reason: string;
 };
 const clean = (s: string) =>
@@ -227,7 +230,8 @@ export function pendingMeta(meta: Meta | undefined, d: Decision): Meta {
   return {
     ...meta,
     source: undefined,
-    method: "import",
+    origin: d.method === "assisted" ? "manufacturer" : meta?.origin,
+    method: d.method === "assisted" ? "assisted_extraction" : "import",
     confidence: d.confidence,
     verification: "pending",
     proofs: [...(meta?.proofs ?? []), proof(d)],
@@ -248,13 +252,20 @@ export function checkDecisions(
   for (const d of list) {
     if (
       !uuid.test(d.id) ||
-      !uuid.test(d.property) ||
+      (!uuid.test(d.property) &&
+        !(
+          d.discovery === true &&
+          d.method === "assisted" &&
+          ["reject", "defer"].includes(d.action) &&
+          !d.property.trim()
+        )) ||
+      (d.role !== undefined && !uuid.test(d.role)) ||
       ![d.source, d.line, d.position, d.name, d.value, d.date].every(
         (s) => typeof s === "string" && s.trim() && s.length <= 1000,
       ) ||
       !Number.isFinite(Date.parse(d.date)) ||
       !["accept", "correct", "reject", "defer"].includes(d.action) ||
-      !["file", "pdf", "paste", "catalog"].includes(d.method) ||
+      !["file", "pdf", "paste", "catalog", "assisted"].includes(d.method) ||
       ![1, 2].includes(d.confidence) ||
       (d.action === "correct" && !d.reason?.trim()) ||
       typeof d.previous !== "string" ||
@@ -276,18 +287,28 @@ export function checkDecisions(
     )
       throw Error("Invalid arbitration");
     if (d.action === "accept" || d.action === "correct") {
-      const m =
+      const cells =
         d.property === fieldIds.impedance
-          ? meta
-          : answers.find((a) => a.property === d.property)?.cells[0]?.meta;
+          ? [meta]
+          : answers
+              .flatMap((answer) => answer.cells)
+              .filter(
+                (cell) =>
+                  cell.property === d.property &&
+                  (!d.role || cell.role === d.role),
+              )
+              .map((cell) => cell.meta);
       if (
         validating ||
-        m?.verification !== "pending" ||
-        !m.proofs?.some(
-          (p) =>
-            p.id === d.id &&
-            p.version === 1 &&
-            p.reference === proof(d).reference,
+        !cells.some(
+          (cell) =>
+            cell?.verification === "pending" &&
+            cell.proofs?.some(
+              (p) =>
+                p.id === d.id &&
+                p.version === 1 &&
+                p.reference === proof(d).reference,
+            ),
         )
       )
         throw Error("Proposal requires review");

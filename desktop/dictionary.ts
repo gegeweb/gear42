@@ -48,6 +48,7 @@ export type DictionaryEdit = {
   token: string;
   confirmed?: boolean;
   fromSheet?: boolean;
+  fromEnrichment?: boolean;
 };
 export function emptyDefinition(category: Category): Definition {
   return {

@@ -51,6 +51,7 @@ type Props = {
   setFold: (v: Record<string, boolean>) => void;
   focus: string;
   setRule: (r: Effective, s: Partial<Settings>) => void;
+  addProperty: (property: import("../desktop/dictionary").Definition) => void;
 };
 
 function Value({
@@ -568,6 +569,7 @@ export function Technical(ctx: Props) {
           catalog={c}
           impedance={ctx.impedance}
           change={ctx.change}
+          addProperty={ctx.addProperty}
           rows={rows}
           answers={answers}
           save={save}

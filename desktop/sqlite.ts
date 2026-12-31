@@ -16,6 +16,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createCatalogBackup, restoreCatalogBackup } from "./catalog-backup";
+import {
+  cachedPreview,
+  storePreview,
+  type StoredEnrichmentPreview,
+} from "./enrichment-store";
 import type { Details, Repository, Snapshot, Locale, Theme } from "./service";
 import type { Relationship, RelationshipEvent } from "./relationships";
 function connect(path: string, readOnly = false) {
@@ -328,6 +333,12 @@ export class SQLite implements Repository {
   }
   history(id: string) {
     return history(this.db!, id);
+  }
+  storeEnrichmentPreview(preview: StoredEnrichmentPreview) {
+    return storePreview(this.db!, preview);
+  }
+  cachedEnrichmentPreview(articleId: string, revision: number, digest: string) {
+    return cachedPreview(this.db!, articleId, revision, digest);
   }
   update(id: string, data: Details) {
     const db = this.db!;
