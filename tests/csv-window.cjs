@@ -16,18 +16,35 @@ async function run() {
   let app = await launch();
   try {
     let page = await app.firstWindow();
+    let mainPage = page;
     page.setDefaultTimeout(6000);
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();
+    async function openExchangeMenu(id) {
+      const opened = app.waitForEvent("window");
+      await app.evaluate(({ Menu }, itemId) => {
+        const item = Menu.getApplicationMenu()?.getMenuItemById(itemId);
+        if (!item) throw new Error("Exchange menu item is missing");
+        item.click();
+      }, id);
+      page = await opened;
+      page.setDefaultTimeout(6000);
+      page.on("dialog", (dialog) => dialog.accept());
+      assert.notEqual(page, mainPage);
+    }
+    async function closeExchange() {
+      const closed = page.waitForEvent("close");
+      await page.getByRole("button", { name: "Fermer", exact: true }).click();
+      await closed;
+      page = mainPage;
+    }
     await page.locator("input").fill("CSV UI");
     await click("Créer la démo");
-    await click("Échanges CSV");
     const exportedPath = join(root, "catalog.csv");
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     }, exportedPath);
-    page.on("dialog", (dialog) => dialog.accept());
-    await click("Exporter le catalogue");
+    await openExchangeMenu("export-csv");
     await page.getByRole("status").getByText("CSV enregistré.").waitFor();
     assert.ok(existsSync(exportedPath));
     const exported = parseCsv(readFileSync(exportedPath, "utf8"));
@@ -38,7 +55,8 @@ async function run() {
     await app.evaluate(({ dialog }, filePath) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath });
     }, xlsxPath);
-    await click("Exporter en XLSX");
+    await closeExchange();
+    await openExchangeMenu("export-xlsx");
     await page
       .getByRole("status")
       .getByText("Classeur XLSX enregistré.")
@@ -125,7 +143,8 @@ async function run() {
         filePaths: [filePath],
       });
     }, completePath);
-    await click("Choisir un XLSX et prévisualiser");
+    await closeExchange();
+    await openExchangeMenu("import-xlsx");
     await page
       .getByText("Aperçu · catalog-complete.xlsx", { exact: true })
       .waitFor();
@@ -180,10 +199,10 @@ async function run() {
     await app.close();
     app = await launch();
     page = await app.firstWindow();
+    mainPage = page;
     page.setDefaultTimeout(6000);
-    page.on("dialog", (dialog) => dialog.accept());
     await page.getByLabel("Catalogue").selectOption({ label: "CSV UI" });
-    await click("Échanges CSV");
+    await openExchangeMenu("exchange-open");
     await page
       .getByLabel("Profil fournisseur enregistré")
       .selectOption("Fournisseur fixture");
@@ -262,7 +281,8 @@ async function run() {
         filePaths: [filePath],
       });
     }, importPath);
-    await click("Choisir un CSV et prévisualiser");
+    await closeExchange();
+    await openExchangeMenu("import-csv");
     await page.getByText("Aperçu · import.csv", { exact: true }).waitFor();
     await page.getByText("Création · 1", { exact: true }).waitFor();
     await page.getByText("Modification · 1", { exact: true }).waitFor();
@@ -271,7 +291,7 @@ async function run() {
       .getByRole("status")
       .getByText(/Import enregistré/)
       .waitFor();
-    await click("Fermer");
+    await closeExchange();
     await page
       .locator(".catalog-row")
       .filter({ hasText: "DEMO-001" })

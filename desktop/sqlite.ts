@@ -14,7 +14,8 @@ import { DatabaseSync } from "node:sqlite";
 import { renameSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { createCatalogBackup, restoreCatalogBackup } from "./catalog-backup";
 import type { Details, Repository, Snapshot, Locale, Theme } from "./service";
 import type { Relationship, RelationshipEvent } from "./relationships";
 function connect(path: string, readOnly = false) {
@@ -195,6 +196,35 @@ export class SQLite implements Repository {
       relationshipEvents,
       thumbnails,
     } as unknown as Snapshot;
+  }
+  backupCatalog(parent: string, appVersion: string) {
+    if (!this.db || !this.id || this.transactionDepth)
+      throw Error("No active catalog backup source");
+    const catalogName = String(
+      this.db.prepare("SELECT name FROM catalog WHERE singleton=1").get()!.name,
+    );
+    const output = resolve(parent);
+    const source = resolve(this.root, this.id);
+    const relation = relative(source, output);
+    if (
+      relation === "" ||
+      (relation !== ".." &&
+        !relation.startsWith(`..${sep}`) &&
+        !isAbsolute(relation))
+    )
+      throw Error("Backup destination cannot be inside the catalog");
+    const bytes = this.db.serialize();
+    return createCatalogBackup(output, bytes, this.mediaDir, {
+      catalogId: this.id,
+      catalogName,
+      appVersion,
+      schemaVersion: Number(
+        this.db.prepare("PRAGMA user_version").get()!.user_version,
+      ),
+    });
+  }
+  restoreCatalogBackup(directory: string) {
+    return restoreCatalogBackup(directory, this.root);
   }
   search(query: SearchQuery) {
     if (query.catalog !== this.id) throw Error("Wrong catalog");

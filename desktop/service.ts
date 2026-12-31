@@ -783,6 +783,12 @@ export type Bridge = {
   ) => Promise<WindowState>;
   onState: (callback: (state: WindowState) => void) => void;
   onAbout: (callback: () => void) => void;
+  backupCatalog: () => Promise<string | undefined>;
+  restoreCatalog: () => Promise<WindowState | undefined>;
+  appVersion: () => Promise<string>;
+  exchangeCurrent: () => Promise<WindowState>;
+  closeExchange: () => Promise<void>;
+  onExchangeState: (callback: (state: WindowState) => void) => void;
   chooseCsv: () => Promise<{ name: string; source: string } | undefined>;
   saveCsv: (content: string) => Promise<boolean>;
   chooseCsvBundle: () => Promise<

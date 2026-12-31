@@ -11,7 +11,9 @@ Catalogue de références techniques pour les métiers du spectacle, y compris l
 
 ## État du projet
 
-**Jalons locaux** — Les versions 0.5.0, 0.6.0 et 0.7.0 sont validées localement. Le schéma SQLite courant est le 13. Le paquet reste local et n’est pas déclaré prêt pour diffusion publique. Les parcours d’interface ont été vérifiés sur macOS arm64 ; les autres plateformes restent à valider. Voir le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md) et les [étapes de développement](ROADMAP.md).
+**Jalons locaux** — Les versions 0.5.0, 0.6.0, 0.7.0 et 0.8.0 sont validées localement ; 0.8 ajoute une sauvegarde vérifiable et une restauration non destructive. Le schéma SQLite courant est le 13. Le paquet n’est pas déclaré prêt pour diffusion publique. Les parcours d’interface ont été vérifiés sur macOS arm64 ; les autres plateformes restent à valider. Voir le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md) et les [étapes de développement](ROADMAP.md).
+
+La recette locale 0.8 a validé 131 tests métier et dix parcours Electron sur macOS arm64 ; les mesures et la portée des tests sont consignées dans [la feuille 0.8](docs/feuille-0.8.md). La clôture est enregistrée localement par commit et tag annoté `v0.8.0`, sans publication distante.
 
 **Démonstration** — Utiliser des données fictives. L’identification est persistante. Les limites des autres onglets sont précisées ci-dessous.
 
@@ -42,7 +44,7 @@ Choisir une famille puis **+ Article**. Renseigner la désignation française et
 
 ## Échanger un catalogue en CSV
 
-Dans la fenêtre principale, ouvrir **Échanges CSV**. **Exporter le catalogue** produit une ligne par article. **Télécharger le modèle fictif** fournit les en-têtes et une ligne d’exemple marquée « à supprimer ». Les champs textuels reçoivent une apostrophe de protection pour préserver les zéros initiaux et neutraliser les formules dans les tableurs ; Gear42 la retire à l’import.
+Depuis **Fichier**, choisir **Importer un CSV…**, **Importer un XLSX…**, **Exporter en CSV…** ou **Exporter en XLSX…**. Chaque action ouvre une fenêtre d’échange distincte et lance le sélecteur correspondant. **Autres formats et échanges complets…** ouvre la fenêtre complète, avec les modèles fictifs et les échanges CSV coordonnés. L’export CSV simple produit une ligne par article. Les champs textuels reçoivent une apostrophe de protection pour préserver les zéros initiaux et neutraliser les formules dans les tableurs ; Gear42 la retire à l’import.
 
 Le profil reconnaît `code`, `name`, `family_id`, `brand_id`, `kind`, `model`, `sku`, `translation`, `impedance_ohm`, `net_kg`, puis les propriétés simples dans `property:<UUID>`, leur traduction anglaise facultative dans `property_en:<UUID>` et leur unité dans `unit:<UUID>`. Les identifiants famille, marque, propriété, option et unité doivent appartenir au catalogue visé. Un CSV séparé par point-virgule accepte les décimales à virgule non citées ; dans un fichier séparé par virgule, citer ces cellules.
 
@@ -60,7 +62,7 @@ Utiliser **⌘F** puis saisir un ou plusieurs débuts de mots. Chaque mot doit c
 
 ## Vérifications sur macOS arm64
 
-- `npm test` compile TypeScript et exécute 129 tests métier, notamment les migrations 1→13, les compatibilités et arbitrages persistants, la composition et la résolution de besoins, les configurations et pesées, les calculs de chargement, les publications PDF, les échanges CSV/XLSX et les régressions antérieures.
+- `npm test` compile TypeScript et exécute les tests métier, notamment les migrations 1→13, la sauvegarde et la restauration contrôlées, les compatibilités et arbitrages persistants, la composition et la résolution de besoins, les configurations et pesées, les calculs de chargement, les publications PDF et les échanges CSV/XLSX.
 - `npm run build` compile le prototype et regroupe les ressources avec Vite.
 - `npm run test:ui:pdf` vérifie l’enrichissement depuis un extrait, un PDF et un CSV, la reprise des décisions et la création des PDF A4 FR/EN sur profil temporaire.
 - `npm run test:ui:technical` vérifie la saisie, les KPI, l’aperçu FR/EN, le redémarrage et la reprise d’une cellule sur profil temporaire.
@@ -68,6 +70,7 @@ Utiliser **⌘F** puis saisir un ou plusieurs débuts de mots. Chaque mot doit c
 - `npm run test:ui:items` vérifie la gestion des articles depuis la fenêtre principale dans un profil temporaire.
 - `npm run test:ui:csv` vérifie les dialogues natifs, la prévisualisation, la confirmation et l’import transactionnel dans un profil temporaire.
 - `npm run test:ui:planner` vérifie la composition d’un ensemble, la persistance d’une configuration de chargement et l’enregistrement d’une pesée dans Electron.
+- `npm run test:ui:backup` vérifie les dialogues de sauvegarde et de restauration ainsi que la création d’un catalogue indépendant dans Electron.
 - `npm run test:ui` reconstruit puis ouvre Electron avec un profil temporaire. Le parcours vérifié couvre deux catalogues, le filtre Enceintes, le double-clic, la modification, le passage en anglais et au thème clair, la signature et le retour au premier catalogue.
 
 Le test graphique couvre également le brouillon partagé entre onglets, les mesures en français et anglais, la confirmation d’abandon et les onglets vides. Le test vérifie aussi le logo à roue dentée sur l’accueil, dans la barre principale et dans À propos, ainsi que son adaptation au thème système simulé.
@@ -167,7 +170,7 @@ L’analyse se limite aux 500 premières lignes de la page ou de l’extrait. El
 
 Dans **Filtres → À traiter**, « Sans image » inclut les originaux indisponibles. « À vérifier » cible les fiches en attente de validation. Avec « À enrichir », ouvrir un résultat pour saisir la première propriété obligatoire ou attendue manquante, puis les valeurs à corriger. Une fiche déjà en modification conserve son brouillon.
 
-Dans **Modifier → Identification**, choisir un JPEG ou PNG local (16 Mio et 48 mégapixels maximum). Vérifier la source, saisir le crédit et préciser la diffusion. Enregistrer copie l’original dans le catalogue. Le fichier choisi peut ensuite être déplacé. Une modification d’image sur une fiche validée la remet à vérifier. Le journal permet de restaurer l’image et ses droits ensemble. Vérifier les droits après une restauration. Pour la sauvegarde, fermer Gear42 et copier le dossier entier du catalogue avec son sous-dossier `media`.
+Dans **Modifier → Identification**, choisir un JPEG ou PNG local (16 Mio et 48 mégapixels maximum). Vérifier la source, saisir le crédit et préciser la diffusion. Enregistrer copie l’original dans le catalogue. Le fichier choisi peut ensuite être déplacé. Une modification d’image sur une fiche validée la remet à vérifier. Le journal permet de restaurer l’image et ses droits ensemble. Vérifier les droits après une restauration. Pour sauvegarder un catalogue, choisir **Sauvegarder** dans la fenêtre principale et sélectionner un dossier de destination. Gear42 crée un dossier autonome contenant SQLite, `media/` et un manifeste avec empreintes SHA-256. **Restaurer une copie** vérifie le manifeste, l’intégrité SQLite et les fichiers, puis ajoute un catalogue distinct sans remplacer l’original. Les catalogues anciens sont migrés avant sauvegarde ; les sauvegardes de schéma futur sont refusées. La copie manuelle du catalogue entier reste possible après fermeture de Gear42.
 
 Seule l’option « Diffusion autorisée » permet l’illustration dans l’aperçu public et le PDF interne. Le crédit accompagne l’image. Le modèle facultatif omet les images indisponibles ou sans autorisation. Le modèle obligatoire bloque alors la génération. « Sans illustration » exclut toujours la photo. Les visuels de la maquette Médias restent indépendants. Le parcours `npm run test:ui:image` emploie une copie du logo comme fichier de test.
 

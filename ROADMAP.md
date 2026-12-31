@@ -22,7 +22,9 @@ La 0.3.0 fournit déjà le dictionnaire, les sources et l’aperçu FR/EN néces
 | [0.5.0](docs/feuille-0.5.md) | ✅ Validée localement — échanges complets CSV/XLSX, profils fournisseurs et revue par lots supervisée              | Réimporter réponses complexes, traductions et références d’images sans doublon ni effacement implicite.                              |
 | [0.6.0](docs/feuille-0.6.md) | ✅ Validée localement — [Accessoires et conditionnements](docs/associations-logistique.md), dont les flight-cases  | Retrouver accessoires, caisses et capacités depuis les deux articles et sélectionner les relations publiables sur la fiche.          |
 | [0.7.0](docs/feuille-0.7.md) | ✅ Validée localement — ensembles, compatibilités persistantes et calculateur logistique                           | Résoudre les besoins et comparer des chargements enregistrés avec restitution filtrée dans les fiches et PDF.                        |
-| Jusqu’à 1.0                  | Fiabilité, performances et distribution multiplateforme                                                            | Rejouer le parcours catalogue → enrichissement → validation → PDF sur les plateformes cibles.                                        |
+| [0.8.0](docs/feuille-0.8.md) | ✅ Validée localement — sauvegarde catalogue vérifiable et restauration non destructive                            | Restaurer une sauvegarde contrôlée comme nouveau catalogue sans remplacer l’original.                                                |
+| 0.9.0 · prévu                | Qualification multiplateforme et performances mesurées                                                             | Rejouer les parcours et mesures sur chaque système cible avant stabilisation.                                                        |
+| 1.0.0 · prévu                | Stabilisation et préparation à la diffusion                                                                        | Rejouer le parcours complet sur les plateformes retenues et publier les limites de support.                                          |
 | V2 envisagée                 | Médiathèque, gestion documentaire, collections, catalogues PDF, bibliothèque logistique et plans de chargement     | Réutiliser les identités, images, preuves, modèles de fiche et révisions déjà conservés.                                             |
 
 ### Recette 0.4.0 · Étape 1 terminée
@@ -58,6 +60,16 @@ Le schéma 13 conserve les profils de planification et leurs révisions. Les rè
 - Vite signale que le bundle principal dépasse 500 kB minifiés. Mesurer les parcours et la distribution avant de choisir un découpage ou une optimisation ; aucun changement préventif n’est engagé.
 - Les parcours Electron ont été validés sur macOS arm64 uniquement. Windows, Linux et les autres architectures restent à qualifier avant diffusion.
 - Les profils logistiques décrivent les capacités courantes ; les plans logistiques persistants, simulations nommées, collections et documents coordonnés restent hors périmètre et sont reportés en V2.
+
+### Sauvegarde et restauration catalogue · 0.8.0 validée localement
+
+Le jalon suivant rend explicite la sauvegarde complète que le README recommande aujourd’hui de faire manuellement. Il vise un format local versionné, empreintes vérifiées, intégrité SQLite et médias inclus. La restauration s’effectuera sous un nouvel UUID de catalogue, sans écrasement. Aucun schéma ne change en 0.8 ; les sauvegardes ne sont créées et restaurées qu’après validation de leur format et de leur schéma.
+
+Le détail d’implémentation, les critères d’acceptation, les tests de corruption et les contrôles de régression sont dans la [feuille 0.8.0](docs/feuille-0.8.md). La dette de bundle Vite et la qualification des systèmes non macOS restent suivies séparément.
+
+### Recette locale 0.8.0 — validée
+
+Les 131 tests métier, la compilation et les dix parcours Electron sur macOS arm64 réussissent. Les sauvegardes fictives de 1, 16 et 64 Mio prennent 7, 33 et 100 ms, avec un pic RSS supplémentaire de 7 760 à 7 776 Kio. Aucun schéma SQLite ne change ; les catalogues restaurés passent le schéma 13 et reçoivent un nouvel UUID. Prettier et `git diff --check` sont à jour. Le bundle principal Vite mesure 542 kB minifiés et reste dans la dette technique. Le paquet est en 0.8.0 ; la clôture locale est enregistrée par commit et tag annoté `v0.8.0`, sans publication distante.
 
 ## Vérification du premier jalon
 

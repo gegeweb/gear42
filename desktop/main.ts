@@ -50,6 +50,10 @@ app.whenReady().then(() => {
   }
   const win = makeWindow(),
     page = win.webContents;
+  ipcMain.handle("appVersion", (e) => {
+    if (e.senderFrame !== page.mainFrame) throw Error("Forbidden");
+    return app.getVersion();
+  });
   let locale: Locale = "fr";
   function menu(lang: Locale) {
     locale = lang;
@@ -68,6 +72,41 @@ app.whenReady().then(() => {
               },
             },
             { role: "quit" },
+          ],
+        },
+        {
+          label: lang === "fr" ? "Fichier" : "File",
+          submenu: [
+            {
+              id: "import-csv",
+              label: lang === "fr" ? "Importer un CSV…" : "Import CSV…",
+              click: () => openExchangeWindow("import-csv"),
+            },
+            {
+              id: "import-xlsx",
+              label: lang === "fr" ? "Importer un XLSX…" : "Import XLSX…",
+              click: () => openExchangeWindow("import-xlsx"),
+            },
+            { type: "separator" },
+            {
+              id: "export-csv",
+              label: lang === "fr" ? "Exporter en CSV…" : "Export CSV…",
+              click: () => openExchangeWindow("export-csv"),
+            },
+            {
+              id: "export-xlsx",
+              label: lang === "fr" ? "Exporter en XLSX…" : "Export XLSX…",
+              click: () => openExchangeWindow("export-xlsx"),
+            },
+            { type: "separator" },
+            {
+              id: "exchange-open",
+              label:
+                lang === "fr"
+                  ? "Autres formats et échanges complets…"
+                  : "Other formats and complete exchanges…",
+              click: () => openExchangeWindow(),
+            },
           ],
         },
         { role: "editMenu" },
@@ -119,8 +158,62 @@ app.whenReady().then(() => {
       catalog: string;
     }
   >();
+  const exchanges = new Map<
+    Electron.WebContents,
+    { win: BrowserWindow; catalog: string }
+  >();
   let active = "",
     quitting = false;
+  const exchangeOperations = new Set([
+    "exportCsv",
+    "exportXlsx",
+    "exportCompleteXlsx",
+    "templateCsv",
+    "previewCsv",
+    "importCsv",
+    "importXlsx",
+    "exportCompleteCsvBundle",
+    "previewCompleteCsvBundle",
+    "previewXlsx",
+  ]);
+  function exchangeFor(e: Electron.IpcMainInvokeEvent) {
+    const exchange = exchanges.get(e.sender);
+    return exchange && e.senderFrame === e.sender.mainFrame
+      ? exchange
+      : undefined;
+  }
+  function ownerWindow(e: Electron.IpcMainInvokeEvent) {
+    if (e.senderFrame === page.mainFrame) {
+      if (!active) throw Error("No active catalog");
+      return win;
+    }
+    const exchange = exchangeFor(e);
+    if (!exchange || exchange.catalog !== active)
+      throw Error("Forbidden or stale exchange window");
+    return exchange.win;
+  }
+  function closeStaleExchanges() {
+    for (const exchange of exchanges.values())
+      if (exchange.catalog !== active && !exchange.win.isDestroyed())
+        exchange.win.close();
+  }
+  function openExchangeWindow(task?: string) {
+    if (!active) return;
+    const catalog = active;
+    const child = makeWindow();
+    const sender = child.webContents;
+    exchanges.set(sender, { win: child, catalog });
+    child.setTitle(
+      locale === "fr"
+        ? "Échanges de catalogue · Gear42"
+        : "Catalog exchange · Gear42",
+    );
+    child.on("closed", () => exchanges.delete(sender));
+    child.loadFile(
+      file,
+      task ? { hash: `exchange-${task}` } : { hash: "exchange" },
+    );
+  }
   app.on("before-quit", () => {
     quitting = true;
   });
@@ -155,6 +248,13 @@ app.whenReady().then(() => {
         !sender.isDestroyed()
       )
         sender.send("state", snapshot);
+    for (const [sender, exchange] of exchanges)
+      if (
+        exchange.catalog === snapshot.catalog.id &&
+        sender !== except &&
+        !sender.isDestroyed()
+      )
+        sender.send("exchangeState", snapshot);
   }
   function sheetFor(e: Electron.IpcMainInvokeEvent) {
     const sheet = sheets.get(e.sender);
@@ -165,6 +265,52 @@ app.whenReady().then(() => {
   ipcMain.handle("current", (e) => {
     const sheet = sheetFor(e);
     return { ...state(sheet.db, sheet.article), enrich: sheet.enrich };
+  });
+  ipcMain.handle("exchangeCurrent", (e) => {
+    const exchange = exchangeFor(e);
+    if (!exchange || exchange.catalog !== active)
+      throw Error("Forbidden or stale exchange window");
+    return state(repo);
+  });
+  ipcMain.handle("closeExchange", (e) => {
+    const exchange = exchangeFor(e);
+    if (!exchange) throw Error("Forbidden");
+    exchange.win.close();
+  });
+  ipcMain.handle("backupCatalog", async (e) => {
+    if (e.senderFrame !== page.mainFrame || !active) throw Error("Forbidden");
+    const result = await dialog.showOpenDialog(win, {
+      properties: ["openDirectory", "createDirectory"],
+      defaultPath: root,
+      title:
+        locale === "fr"
+          ? "Choisir le dossier de sauvegarde"
+          : "Choose backup folder",
+    });
+    if (result.canceled || !result.filePaths[0]) return;
+    if (active !== repo.read().id) throw Error("Stale catalog selection");
+    return basename(repo.backupCatalog(result.filePaths[0], app.getVersion()));
+  });
+  ipcMain.handle("restoreCatalog", async (e) => {
+    if (e.senderFrame !== page.mainFrame || !active) throw Error("Forbidden");
+    const result = await dialog.showOpenDialog(win, {
+      properties: ["openDirectory"],
+      defaultPath: root,
+      title:
+        locale === "fr"
+          ? "Choisir une sauvegarde Gear42"
+          : "Choose a Gear42 backup",
+    });
+    if (result.canceled || !result.filePaths[0]) return;
+    if (active !== repo.read().id) throw Error("Stale catalog selection");
+    const restored = repo.restoreCatalogBackup(result.filePaths[0]);
+    const catalog = service.open(restored.id);
+    active = catalog.id;
+    closeStaleExchanges();
+    if (catalog.locale !== locale) menu(catalog.locale);
+    const snapshot = state(repo);
+    notify(snapshot);
+    return snapshot;
   });
   ipcMain.handle("supplierFile", async (e) => {
     const sheet = sheetFor(e);
@@ -188,8 +334,8 @@ app.whenReady().then(() => {
     if (choice) return sheetFor(e).db.stage(choice.file, choice.source);
   });
   ipcMain.handle("chooseCsv", async (e) => {
-    if (e.senderFrame !== page.mainFrame || !active) throw Error("Forbidden");
-    const result = await dialog.showOpenDialog(win, {
+    const owner = ownerWindow(e);
+    const result = await dialog.showOpenDialog(owner, {
       properties: ["openFile"],
       filters: [{ name: "CSV UTF-8", extensions: ["csv"] }],
     });
@@ -205,38 +351,78 @@ app.whenReady().then(() => {
     };
   });
   ipcMain.handle("chooseCsvBundle", async (e) => {
-    if (e.senderFrame !== page.mainFrame || !active) throw Error("Forbidden");
-    const result = await dialog.showOpenDialog(win, { properties: ["openDirectory"] });
+    const owner = ownerWindow(e);
+    const result = await dialog.showOpenDialog(owner, {
+      properties: ["openDirectory"],
+    });
     if (result.canceled || !result.filePaths[0]) return;
     const directory = result.filePaths[0];
-    const names = ["Manifest.csv", "Articles.csv", "Answers.csv", "Presentation.csv", "Images.csv"];
+    const names = [
+      "Manifest.csv",
+      "Articles.csv",
+      "Answers.csv",
+      "Presentation.csv",
+      "Images.csv",
+    ];
     const files: Record<string, string> = {};
     let total = 0;
     for (const name of names) {
       const path = join(directory, name);
       const stat = lstatSync(path);
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 16 * 1024 * 1024)
+      if (
+        !stat.isFile() ||
+        stat.isSymbolicLink() ||
+        stat.size > 16 * 1024 * 1024
+      )
         throw Error("Invalid CSV bundle file");
       total += stat.size;
       if (total > 16 * 1024 * 1024) throw Error("CSV bundle exceeds 16 MiB");
-      files[name] = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(path));
+      files[name] = new TextDecoder("utf-8", { fatal: true }).decode(
+        readFileSync(path),
+      );
     }
     return { name: basename(directory), files };
   });
   ipcMain.handle("saveCsvBundle", async (e, files: Record<string, string>) => {
-    if (e.senderFrame !== page.mainFrame || !active || !files || typeof files !== "object") throw Error("Forbidden");
-    const names = ["Manifest.csv", "Articles.csv", "Answers.csv", "Presentation.csv", "Images.csv"];
-    if (Object.keys(files).sort().join("|") !== [...names].sort().join("|") || names.some((name) => typeof files[name] !== "string")) throw Error("Invalid CSV bundle");
-    const total = names.reduce((size, name) => size + Buffer.byteLength(files[name], "utf8"), 0);
+    if (!files || typeof files !== "object") throw Error("Forbidden");
+    const owner = ownerWindow(e);
+    const names = [
+      "Manifest.csv",
+      "Articles.csv",
+      "Answers.csv",
+      "Presentation.csv",
+      "Images.csv",
+    ];
+    if (
+      Object.keys(files).sort().join("|") !== [...names].sort().join("|") ||
+      names.some((name) => typeof files[name] !== "string")
+    )
+      throw Error("Invalid CSV bundle");
+    const total = names.reduce(
+      (size, name) => size + Buffer.byteLength(files[name], "utf8"),
+      0,
+    );
     if (total > 16 * 1024 * 1024) throw Error("CSV bundle exceeds 16 MiB");
-    const result = await dialog.showOpenDialog(win, { properties: ["openDirectory", "createDirectory"] });
+    const result = await dialog.showOpenDialog(owner, {
+      properties: ["openDirectory", "createDirectory"],
+    });
     if (result.canceled || !result.filePaths[0]) return false;
     const id = randomUUID();
     const temporary = join(result.filePaths[0], ".gear42-" + id + ".tmp");
-    const destination = join(result.filePaths[0], "Gear42-complete-" + new Date().toISOString().replace(/[:.]/g, "-") + "-" + id.slice(0, 8));
+    const destination = join(
+      result.filePaths[0],
+      "Gear42-complete-" +
+        new Date().toISOString().replace(/[:.]/g, "-") +
+        "-" +
+        id.slice(0, 8),
+    );
     mkdirSync(temporary);
     try {
-      for (const name of names) writeFileSync(join(temporary, name), "\uFEFF" + files[name], { encoding: "utf8", flag: "wx" });
+      for (const name of names)
+        writeFileSync(join(temporary, name), "\uFEFF" + files[name], {
+          encoding: "utf8",
+          flag: "wx",
+        });
       renameSync(temporary, destination);
       return true;
     } catch (error) {
@@ -245,8 +431,8 @@ app.whenReady().then(() => {
     }
   });
   ipcMain.handle("chooseXlsx", async (e) => {
-    if (e.senderFrame !== page.mainFrame || !active) throw Error("Forbidden");
-    const result = await dialog.showOpenDialog(win, {
+    const owner = ownerWindow(e);
+    const result = await dialog.showOpenDialog(owner, {
       properties: ["openFile"],
       filters: [{ name: "Excel Open XML (XLSX)", extensions: ["xlsx"] }],
     });
@@ -257,14 +443,10 @@ app.whenReady().then(() => {
     return { name: basename(path), bytes: readFileSync(path) };
   });
   ipcMain.handle("saveXlsx", async (e, bytes: Uint8Array) => {
-    if (
-      e.senderFrame !== page.mainFrame ||
-      !active ||
-      !(bytes instanceof Uint8Array)
-    )
-      throw Error("Forbidden");
+    if (!(bytes instanceof Uint8Array)) throw Error("Forbidden");
+    const owner = ownerWindow(e);
     if (bytes.byteLength > 16 * 1024 * 1024) throw Error("XLSX exceeds 16 MiB");
-    const result = await dialog.showSaveDialog(win, {
+    const result = await dialog.showSaveDialog(owner, {
       defaultPath: "gear42-catalog.xlsx",
       filters: [{ name: "Excel Open XML (XLSX)", extensions: ["xlsx"] }],
     });
@@ -284,13 +466,9 @@ app.whenReady().then(() => {
     }
   });
   ipcMain.handle("saveCsv", async (e, content: string) => {
-    if (
-      e.senderFrame !== page.mainFrame ||
-      !active ||
-      typeof content !== "string"
-    )
-      throw Error("Forbidden");
-    const result = await dialog.showSaveDialog(win, {
+    if (typeof content !== "string") throw Error("Forbidden");
+    const owner = ownerWindow(e);
+    const result = await dialog.showSaveDialog(owner, {
       defaultPath: "gear42-catalog.csv",
       filters: [{ name: "CSV UTF-8", extensions: ["csv"] }],
     });
@@ -488,12 +666,21 @@ app.whenReady().then(() => {
         notify(state(db));
         return result;
       }
-      if (e.senderFrame !== page.mainFrame) throw Error("Forbidden");
+      const exchange = exchangeFor(e);
+      if (
+        e.senderFrame !== page.mainFrame &&
+        (!exchange ||
+          exchange.catalog !== active ||
+          !exchangeOperations.has(key))
+      )
+        throw Error("Forbidden or stale exchange window");
       const result = Reflect.apply(service[key], service, args);
       if (result && typeof result.then === "function") return result;
-      if (key === "importCsv" || key === "importXlsx") notify(state(repo), e.sender);
+      if (key === "importCsv" || key === "importXlsx")
+        notify(state(repo), e.sender);
       if (result.locale) {
         active = result.id;
+        closeStaleExchanges();
         if (result.locale !== locale) menu(result.locale);
         notify(state(repo));
       }

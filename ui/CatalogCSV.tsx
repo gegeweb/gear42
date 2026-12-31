@@ -22,10 +22,12 @@ export function CatalogCSV({
   catalog,
   close,
   saved,
+  initialTask,
 }: {
   catalog: Snapshot;
   close: () => void;
   saved: (next: Snapshot) => void;
+  initialTask?: "import-csv" | "import-xlsx" | "export-csv" | "export-xlsx";
 }) {
   const en = catalog.locale === "en";
   const t = (fr: string, english: string) => (en ? english : fr);
@@ -563,6 +565,13 @@ export function CatalogCSV({
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (initialTask === "import-csv") void choose();
+    else if (initialTask === "import-xlsx") void chooseXlsx();
+    else if (initialTask === "export-csv") void exportCatalog();
+    else if (initialTask === "export-xlsx") void exportXlsx();
+  }, [initialTask]);
 
   return (
     <section className="catalog-csv">

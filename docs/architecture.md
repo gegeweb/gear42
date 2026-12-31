@@ -4,6 +4,8 @@
 
 Vite compile React pour une page locale. Le processus principal Electron possède les fenêtres, les menus et le répertoire utilisateur. Une passerelle preload isolée expose des opérations nommées, sans accès générique à IPC, Node ou SQL. Le processus principal vérifie la fenêtre émettrice et les arguments. Le rendu reçoit des instantanés sérialisables. Il conserve la sélection par UUID et une copie de travail temporaire pour chaque fenêtre article.
 
+Les échanges CSV/XLSX s’ouvrent dans une fenêtre Electron indépendante depuis le menu **Fichier**. Les quatre commandes import/export ouvrent directement le dialogue adapté ; une commande supplémentaire donne accès aux échanges complets et formats associés. La fenêtre reçoit un instantané du catalogue actif. Ses appels IPC de fichiers et d’import sont limités à cette fenêtre, à son catalogue courant et à des opérations d’échange explicites. Le formulaire de gestion ne s’affiche plus comme modal dans la fenêtre principale.
+
 Un service TypeScript orchestre la sélection du catalogue, les préférences et la modification des données de démonstration. Un contrat de dépôt exprime les opérations métier. Seul l’adaptateur connaît les requêtes paramétrées, transactions et migrations. SQLite embarqué via node:sqlite évite une compilation native séparée. Les accès synchrones conviennent aux petits jeux de démonstration. Déporter les imports et calculs longs dans un processus de travail avant les traitements en masse. SQL Server et MariaDB auraient chacun leur propre schéma physique et les mêmes tests de contrat. Une source de synchronisation alimentera la simulation d’import sans remplacer le dépôt actif.
 
 ## Schéma physique initial
@@ -164,6 +166,14 @@ Les schémas 11 et 12 ajoutent les relations d’articles puis les profils logis
 Les calculs de besoins et de chargement sont purs. La recherche multiréférence s’exécute dans un worker annulable, reste bornée et expose explicitement un résultat incomplet. Les profils et preuves sont versionnés avec l’article ; les simulations temporaires ne créent pas de plans logistiques persistants.
 
 ## Médiathèque et sauvegardes
+
+### Sauvegarde vérifiable et restauration locale · 0.8
+
+Le format `gear42.catalog-backup/1` contient une image SQLite cohérente, l’arborescence relative des médias et un manifeste borné. Chaque fichier porte taille et SHA-256. L’export sérialise la connexion active, copie les médias dans un dossier temporaire voisin, vérifie l’ensemble puis finalise par renommage. La destination ne peut pas se trouver dans le catalogue source.
+
+Avant restauration, l’adaptateur vérifie format, chemins, absence de liens symboliques et fichiers exacts, puis contrôle la version SQLite, `integrity_check`, `foreign_key_check` et le nom du catalogue en lecture seule. La copie est construite sous un répertoire temporaire non listable puis installée sous un nouvel UUID. Aucun catalogue existant n’est remplacé. Cette version accepte le schéma 13 ; elle ne migre pas une sauvegarde plus ancienne ni n’accepte une version future.
+
+L’interface ne passe pas de chemin arbitraire au service : le processus principal reçoit le choix des dialogues natifs et effectue les opérations fichiers. Les sauvegardes restent des dossiers locaux, sans chiffrement, synchronisation ou rotation automatique.
 
 Proposition associée aux [règles communes de la médiathèque](mediatheque.md), sans migration à ce stade. Conserver le dossier existant du catalogue et proposer cette organisation relative.
 

@@ -20,8 +20,17 @@ const api = window.gear;
 import darkLogo from "../resources/branding/gear42-dark.png";
 import lightLogo from "../resources/branding/gear42-light.png";
 function App() {
+  const exchangeMatch = window.location.hash.match(
+    /^#exchange(?:-(import|export)-(csv|xlsx))?$/,
+  );
+  const exchangeTask =
+    exchangeMatch?.[1] && exchangeMatch[2]
+      ? (`${exchangeMatch[1]}-${exchangeMatch[2]}` as
+          "import-csv" | "import-xlsx" | "export-csv" | "export-xlsx")
+      : undefined;
   const [catalogs, list] = useState<Catalog[]>([]),
     [c, set] = useState<Snapshot>(),
+    [exchangeCatalog, setExchangeCatalog] = useState<Snapshot>(),
     [name, input] = useState(""),
     [family, filter] = useState(""),
     [id, select] = useState(""),
@@ -29,6 +38,7 @@ function App() {
     [right, R] = useState(true),
     [mode, modal] = useState(""),
     [about, show] = useState(false),
+    [appVersion, setAppVersion] = useState(""),
     [language, lang] = useState("fr");
   const [copy, setCopy] = useState<Snapshot["articles"][number]>();
   const [checked, check] = useState<string[]>([]);
@@ -57,7 +67,7 @@ function App() {
       <img src={theme === "light" ? lightLogo : darkLogo} alt="Gear42" />
     </picture>
   );
-  const en = (c?.locale ?? language) === "en",
+  const en = (exchangeCatalog?.locale ?? c?.locale ?? language) === "en",
     t = (fr: string, enText: string) => (en ? enText : fr);
   const selected = branch(c?.directory.family ?? [], family);
   const rows = c
@@ -102,18 +112,62 @@ function App() {
       );
     }
   }
+  async function backupCatalog() {
+    try {
+      const backup = await api.backupCatalog();
+      if (backup) alert(t("Sauvegarde créée : ", "Backup created: ") + backup);
+    } catch {
+      alert(
+        t(
+          "Sauvegarde impossible. Vérifiez le dossier choisi et l’espace disponible.",
+          "Backup failed. Check the selected folder and available space.",
+        ),
+      );
+    }
+  }
+  async function restoreCatalog() {
+    if (
+      !confirm(
+        t(
+          "La sauvegarde sera ajoutée comme nouveau catalogue sans remplacer celui qui est ouvert. Continuer ?",
+          "The backup will be added as a new catalog without replacing the open one. Continue?",
+        ),
+      )
+    )
+      return;
+    try {
+      const restored = await api.restoreCatalog();
+      if (!restored) return;
+      set(restored.catalog);
+      resetSearch();
+      list(await api.list());
+    } catch {
+      alert(
+        t(
+          "Restauration refusée. La sauvegarde est invalide ou incomplète.",
+          "Restore rejected. The backup is invalid or incomplete.",
+        ),
+      );
+    }
+  }
   function openArticle(articleId: string) {
     select(articleId);
     void api.showArticle(articleId, criteria.quality === "enrich");
   }
 
   useEffect(() => {
+    if (exchangeMatch) {
+      api.exchangeCurrent().then((state) => setExchangeCatalog(state.catalog));
+      api.onExchangeState((state) => setExchangeCatalog(state.catalog));
+      return;
+    }
     api.onState((state) => {
       receive(state);
       set(state.catalog);
     });
     api.list().then(list);
     api.onAbout(() => show(true));
+    api.appVersion().then(setAppVersion);
   }, []);
   useEffect(() => {
     document.documentElement.lang = en ? "en" : "fr";
@@ -155,6 +209,22 @@ function App() {
       </button>
     </form>
   );
+  if (exchangeMatch) {
+    return (
+      <main className="exchange-window">
+        {exchangeCatalog ? (
+          <CatalogCSV
+            catalog={exchangeCatalog}
+            initialTask={exchangeTask}
+            close={() => void api.closeExchange()}
+            saved={setExchangeCatalog}
+          />
+        ) : (
+          <p>Chargement du catalogue…</p>
+        )}
+      </main>
+    );
+  }
   return (
     <main className={theme}>
       <header>
@@ -230,8 +300,11 @@ function App() {
             <button onClick={() => modal("registry")}>
               {t("Référentiels", "Directories")}
             </button>
-            <button onClick={() => modal("csv")}>
-              {t("Échanges CSV", "CSV exchange")}
+            <button onClick={backupCatalog}>
+              {t("Sauvegarder", "Back up")}
+            </button>
+            <button onClick={restoreCatalog}>
+              {t("Restaurer une copie", "Restore a copy")}
             </button>
             <button aria-pressed={left} onClick={() => L(!left)}>
               {t("Familles", "Families")}
@@ -465,15 +538,6 @@ function App() {
           />
         </Dialog>
       )}
-      {mode === "csv" && c && (
-        <Dialog close={() => modal("")}>
-          <CatalogCSV
-            catalog={c}
-            close={() => modal("")}
-            saved={(next) => set(next)}
-          />
-        </Dialog>
-      )}
       {mode === "new" && (
         <Dialog close={() => modal("")}>
           <h2>{t("Nouveau catalogue", "New catalog")}</h2>
@@ -484,7 +548,7 @@ function App() {
         <Dialog close={() => show(false)}>
           {logo}
           <h2>Gear42 — Don't PIMic!</h2>
-          <p>0.6.0 · Gérald Niel · GPL-3.0-or-later</p>
+          <p>{appVersion} · Gérald Niel · GPL-3.0-or-later</p>
         </Dialog>
       )}
     </main>

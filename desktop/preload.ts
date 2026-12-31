@@ -14,7 +14,8 @@ const bridge: Bridge = {
   exportXlsx: () => ipcRenderer.invoke("exportXlsx"),
   exportCompleteXlsx: () => ipcRenderer.invoke("exportCompleteXlsx"),
   exportCompleteCsvBundle: () => ipcRenderer.invoke("exportCompleteCsvBundle"),
-  previewCompleteCsvBundle: (files) => ipcRenderer.invoke("previewCompleteCsvBundle", files),
+  previewCompleteCsvBundle: (files) =>
+    ipcRenderer.invoke("previewCompleteCsvBundle", files),
   previewXlsx: (bytes) => ipcRenderer.invoke("previewXlsx", bytes),
   chooseXlsx: () => ipcRenderer.invoke("chooseXlsx"),
   saveXlsx: (bytes) => ipcRenderer.invoke("saveXlsx", bytes),
@@ -40,5 +41,13 @@ const bridge: Bridge = {
   preferences: (locale, theme) =>
     ipcRenderer.invoke("preferences", locale, theme),
   onAbout: (callback) => ipcRenderer.on("about", () => callback()),
+  backupCatalog: () => ipcRenderer.invoke("backupCatalog"),
+  restoreCatalog: () => ipcRenderer.invoke("restoreCatalog"),
+  appVersion: () => ipcRenderer.invoke("appVersion"),
+  exchangeCurrent: () => ipcRenderer.invoke("exchangeCurrent"),
+  closeExchange: () => ipcRenderer.invoke("closeExchange"),
+  onExchangeState: (callback) => {
+    ipcRenderer.on("exchangeState", (_, state) => callback(state));
+  },
 };
 contextBridge.exposeInMainWorld("gear", bridge);
