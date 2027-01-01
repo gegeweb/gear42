@@ -1,7 +1,152 @@
-# Reprise de Gear42
+# Gear42 — Instructions de développement
 
-Lire README.md, docs/conception.md et ROADMAP.md avant de commencer. Dialoguer et documenter en français, coder en anglais. Conserver les choix validés et distinguer les propositions. Mettre à jour la documentation et tester chaque incrément. Utiliser les logos originaux à roue dentée gear42-dark.png et gear42-light.png selon le thème effectif. Conserver le logo vintage en archive. Afficher « Gear42 — Don't PIMic! » dans À propos.
+## Prise de connaissance du projet
 
-Travailler sur le dépôt local. Ne pas publier de dépôt ou de données sans demande. Conserver les bases, médias utilisateur, secrets et exports hors de Git. Utiliser des données fictives ou les exemples du dossier en démonstration. Isoler Electron, les services métier et les adaptateurs de données. Le rendu ne manipule ni fichiers ni SQL directement. Prévoir des migrations versionnées et des tests de non-régression.
+Lire `README.md`, `docs/conception.md` et `ROADMAP.md` avant de commencer.
 
-Une fois la préparation transférée dans le dossier cible, commencer par le contrôle du dépôt. Vérifier git status et la présence du logo. Vérifier Node et npm, puis commencer la cible 0.1.0. Interroger l’utilisateur seulement pour les arbitrages nécessaires.
+Vérifier l'état du dépôt Git, la branche active, les modifications locales, la version applicative et les outils nécessaires.
+
+Identifier le jalon confié et son périmètre à partir de la feuille de route et des instructions de l'utilisateur.
+
+Dialoguer et documenter en français, coder en anglais. Conserver les choix validés et distinguer clairement les propositions des décisions acquises.
+
+Mettre à jour la documentation et tester chaque incrément.
+
+## Identité graphique
+
+- Utiliser les logos originaux à roue dentée `gear42-dark.png` et `gear42-light.png` selon le thème effectif.
+- Conserver le logo vintage en archive.
+- Afficher « Gear42 — Don't PIMic! » dans À propos.
+
+## Architecture et intégrité des données
+
+- Isoler Electron, les services métier et les adaptateurs de données.
+- Le processus de rendu ne manipule ni fichiers ni SQL directement.
+- Prévoir des migrations versionnées et des tests de non-régression.
+- Préserver la compatibilité des données existantes.
+- Maintenir la cohérence des versions applicatives, des dépendances et du schéma de données.
+- Respecter les architectures et plateformes effectivement qualifiées.
+- Ne pas introduire de dépendance spécifique à une plateforme sans justification.
+
+## Sécurité et confidentialité
+
+- Conserver les bases, médias utilisateur, secrets, exports et fichiers générés hors de Git.
+- Utiliser des données fictives ou les exemples du projet pour les tests et démonstrations.
+- Ne jamais intégrer de secrets dans le code, les journaux, les tests, les artefacts ou l'historique Git.
+- Ne pas contourner les protections du système, du sandbox ou du dépôt distant.
+- Ne pas publier de dépôt ou de données sans autorisation explicite.
+- Respecter la licence GPL-3.0-or-later et les licences des dépendances.
+
+## Économie de tokens et maîtrise des quotas
+
+- Privilégier les solutions simples, robustes et maintenables.
+- Limiter chaque intervention au périmètre de la tâche demandée.
+- Lire uniquement les fichiers et portions de code nécessaires après la prise de connaissance initiale du projet.
+- Réutiliser le contexte déjà acquis pendant la session. Éviter les relectures et analyses redondantes.
+- Privilégier les recherches ciblées aux explorations exhaustives du dépôt.
+- Exclure des recherches les dépendances, fichiers générés, caches, médias et données utilisateur, sauf nécessité.
+- Modifier uniquement les portions de code concernées. Éviter les réécritures intégrales et les refactorisations non demandées.
+- Exécuter en priorité les tests ciblés, puis les tests de non-régression nécessaires à la validation de l'incrément.
+- Limiter les sorties de commandes aux informations utiles au diagnostic.
+- Éviter les longues explications intermédiaires, les reformulations et les comptes rendus redondants.
+- Mettre à jour la documentation de manière incrémentale, sans recopier les informations existantes.
+- Maîtriser la consommation des services externes, des API et des ressources d'intégration continue.
+- Privilégier les simulations, les fournisseurs fictifs et les serveurs locaux pour les tests.
+- Ne pas engager de dépenses supplémentaires non autorisées.
+- Ne jamais sacrifier la sécurité, l'intégrité des données ou la fiabilité du code au profit d'une économie de tokens ou de ressources.
+
+## Mode de développement autonome
+
+Par défaut, travailler en autonomie jusqu'à l'achèvement du jalon confié, conformément à la feuille de route.
+
+Enchaîner l'analyse, l'implémentation, les tests, les corrections et la documentation sans validation intermédiaire lorsque les décisions relèvent de l'exécution technique courante.
+
+Ne pas interrompre le travail pour un simple compte rendu d'avancement.
+
+Réserver les demandes de validation humaine aux décisions structurantes, aux ambiguïtés fonctionnelles majeures, aux risques de perte de données, aux dépenses supplémentaires non autorisées, aux autorisations système incontournables et aux blocages persistants.
+
+Préserver les modifications locales existantes.
+
+Ne pas étendre le périmètre du jalon sans autorisation. Consigner les améliorations hors périmètre dans la feuille de route ou la dette technique.
+
+### Conditions d'arrêt du développement autonome
+
+Une tâche ou un jalon incomplet ne constitue pas une condition d'arrêt.
+
+Toute fonctionnalité manquante relevant du périmètre confié doit être intégrée aux travaux à poursuivre immédiatement, sans attendre une nouvelle instruction.
+
+Les comptes rendus intermédiaires sont informatifs et ne doivent pas interrompre l'exécution.
+
+La réussite des tests existants ne constitue pas une preuve d'achèvement des fonctionnalités nouvelles.
+
+L'exécution autonome ne doit s'arrêter que dans les situations suivantes :
+
+- Achèvement effectif du jalon confié.
+- Décision humaine indispensable.
+- Autorisation de sécurité incontournable.
+- Risque significatif pour les données ou le projet.
+- Blocage technique persistant empêchant toute progression utile.
+- Limite imposée par l'environnement d'exécution.
+
+## Tests et qualification
+
+- Tester les fonctionnalités nouvelles et les corrections apportées.
+- Exécuter les tests de non-régression nécessaires.
+- Vérifier la compilation et les parcours Electron concernés.
+- Ne jamais désactiver ou affaiblir un test dans le seul but d'obtenir une validation.
+- Distinguer les tests effectivement exécutés des vérifications statiques.
+- Distinguer la qualification automatisée de la validation manuelle sur un poste utilisateur.
+- Documenter les résultats, les limitations et les anomalies résiduelles.
+- Conserver les mesures de performance significatives comme références de non-régression.
+
+### Intégration continue
+
+Maîtriser la consommation des ressources GitHub Actions.
+
+La stratégie cible est la suivante :
+
+- Modifications exclusivement documentaires : ne pas déclencher de qualification complète lorsque l'absence d'impact technique est vérifiée.
+- Développement courant : privilégier les tests locaux, les tests ciblés et une CI légère.
+- Qualification de jalon : exécuter la matrice complète des plateformes cibles.
+- Déclenchement manuel : permettre une qualification complète à la demande.
+
+Respecter la configuration effective des workflows. Toute évolution de la stratégie CI doit être réalisée explicitement et documentée.
+
+Ne pas contourner les quotas, budgets ou restrictions de facturation.
+
+Une qualification complète doit identifier le commit testé, les plateformes, les architectures, les versions des outils et les résultats obtenus.
+
+Conserver les rapports de qualification significatifs avant expiration des artefacts.
+
+## Gestion du dépôt Git
+
+- Vérifier l'état du dépôt avant toute intervention.
+- Préserver les modifications préexistantes de l'utilisateur.
+- Ne pas intégrer au commit des modifications étrangères à la tâche confiée.
+- Vérifier le diff et l'index avant chaque commit autorisé.
+- Exclure les secrets, données utilisateur et fichiers générés.
+- Produire des commits cohérents et explicites.
+- Privilégier les push ordinaires.
+- Ne pas réécrire l'historique ni effectuer de push forcé sans autorisation spécifique.
+
+Aucun commit, push, tag, déploiement ou publication sans autorisation explicite.
+
+Une autorisation peut couvrir plusieurs commits et push successifs dans le périmètre d'un jalon. Dans ce cas, poursuivre en autonomie dans les limites accordées, sans solliciter une nouvelle validation pour chaque opération.
+
+La création d'un tag de version, la publication d'une release et la modification de la visibilité du dépôt nécessitent une autorisation explicite distincte.
+
+## Clôture d'un jalon
+
+Avant de proposer la clôture :
+
+- Vérifier l'achèvement du périmètre fonctionnel.
+- Vérifier les tests et la qualification nécessaires.
+- Vérifier la cohérence des versions et des migrations.
+- Actualiser le README, la feuille de route et la documentation concernée.
+- Documenter les limitations et la dette technique résiduelle.
+- Vérifier l'état du dépôt et les modifications locales.
+- Présenter les références des commits et des éventuels runs de qualification.
+
+Produire un bilan consolidé et concis comprenant les modifications, les tests, les résultats, les limitations et la prochaine étape.
+
+Ne pas commencer le jalon suivant sans autorisation, sauf si celle-ci a déjà été explicitement accordée.
