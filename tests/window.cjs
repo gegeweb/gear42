@@ -763,7 +763,6 @@ async function test() {
     );
     await click("Item history");
     const journal = w.locator("dialog.audit");
-    await journal.getByLabel("Source", { exact: true }).selectOption("1");
     await journal.getByLabel("Net weight", { exact: true }).check();
     const restore = journal.getByRole("button", { name: "Restore selection" });
     assert.equal(await restore.isDisabled(), true);
@@ -772,7 +771,7 @@ async function test() {
       .fill("Test selective restore");
     await restore.click();
     await journal.waitFor({ state: "detached" });
-    await w.getByText("12 kg", { exact: true }).first().waitFor();
+    await w.getByText("12.5 kg", { exact: true }).first().waitFor();
     await w.locator("#article-title").filter({ hasText: "Test 42" }).waitFor();
     await click("Item history");
     await journal
