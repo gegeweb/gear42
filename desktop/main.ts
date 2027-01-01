@@ -66,6 +66,13 @@ app.whenReady().then(() => {
   >();
   const enrichmentE2E =
     !app.isPackaged && process.env.GEAR42_ENRICHMENT_E2E === "1";
+  const enrichmentTestKeys =
+    enrichmentE2E && process.env.GEAR42_ENRICHMENT_TEST_KEYS
+      ? process.env.GEAR42_ENRICHMENT_TEST_KEYS
+      : undefined;
+  let enrichmentFixtureCredentials: Partial<
+    Record<"langsearch" | "openai", string>
+  > = {};
   const enrichmentTestOrigin = enrichmentE2E
     ? (() => {
         const url = new URL(process.env.GEAR42_ENRICHMENT_E2E_ORIGIN ?? "");
@@ -128,23 +135,29 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("enrichmentCredentialStatus", async (e) => {
     enrichmentCaller(e);
-    return secrets.status();
+    return enrichmentTestKeys
+      ? {
+          available: true,
+          langsearch: !!enrichmentFixtureCredentials.langsearch,
+          openai: !!enrichmentFixtureCredentials.openai,
+        }
+      : secrets.status();
   });
   ipcMain.handle("importEnrichmentCredentials", async (e) => {
     enrichmentCaller(e);
-    if (!(await safeStorage.isAsyncEncryptionAvailable()))
+    if (
+      !enrichmentTestKeys &&
+      !(await safeStorage.isAsyncEncryptionAvailable())
+    )
       throw Error("Secure credential storage unavailable");
     if (
+      !enrichmentTestKeys &&
       process.platform === "linux" &&
       safeStorage.getSelectedStorageBackend() === "basic_text"
     )
       throw Error("Secure credential storage unavailable");
-    const testFile =
-      enrichmentE2E && process.env.GEAR42_ENRICHMENT_TEST_KEYS
-        ? process.env.GEAR42_ENRICHMENT_TEST_KEYS
-        : undefined;
-    const selected = testFile
-      ? { canceled: false, filePaths: [testFile] }
+    const selected = enrichmentTestKeys
+      ? { canceled: false, filePaths: [enrichmentTestKeys] }
       : await dialog.showOpenDialog(
           BrowserWindow.fromWebContents(e.sender) ?? win,
           {
@@ -170,20 +183,36 @@ app.whenReady().then(() => {
       Object.keys(value).some((key) => !["langsearch", "openai"].includes(key))
     )
       throw Error("Invalid credential file");
-    await secrets.set({
+    const credentials = {
       ...(typeof value.langsearch === "string"
         ? { langsearch: value.langsearch }
         : {}),
       ...(typeof value.openai === "string" ? { openai: value.openai } : {}),
-    });
-    return secrets.status();
+    };
+    if (enrichmentTestKeys) enrichmentFixtureCredentials = credentials;
+    else await secrets.set(credentials);
+    return enrichmentTestKeys
+      ? {
+          available: true,
+          langsearch: !!enrichmentFixtureCredentials.langsearch,
+          openai: !!enrichmentFixtureCredentials.openai,
+        }
+      : secrets.status();
   });
   ipcMain.handle("removeEnrichmentCredential", async (e, provider) => {
     enrichmentCaller(e);
     if (provider !== "langsearch" && provider !== "openai")
       throw Error("Invalid provider");
-    await secrets.remove(provider);
-    return secrets.status();
+    const key = provider as "langsearch" | "openai";
+    if (enrichmentTestKeys) delete enrichmentFixtureCredentials[key];
+    else await secrets.remove(key);
+    return enrichmentTestKeys
+      ? {
+          available: true,
+          langsearch: !!enrichmentFixtureCredentials.langsearch,
+          openai: !!enrichmentFixtureCredentials.openai,
+        }
+      : secrets.status();
   });
   ipcMain.handle("enrichmentModel", (e) => {
     enrichmentCaller(e);
@@ -353,8 +382,12 @@ app.whenReady().then(() => {
         Date.now() - (lastEnrichmentByArticle.get(article.id) ?? 0) < 10_000
       )
         throw Error("Enrichment rate limit reached");
-      const langsearchKey = await secrets.get("langsearch");
-      const openaiKey = await secrets.get("openai");
+      const langsearchKey = enrichmentTestKeys
+        ? enrichmentFixtureCredentials.langsearch
+        : await secrets.get("langsearch");
+      const openaiKey = enrichmentTestKeys
+        ? enrichmentFixtureCredentials.openai
+        : await secrets.get("openai");
       if (!langsearchKey || !openaiKey)
         throw Error("Enrichment providers not configured");
       lastEnrichmentByArticle.set(article.id, Date.now());

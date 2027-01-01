@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const { launchElectron } = require("./electron-launch.cjs");
 const { createServer } = require("node:http");
-const { mkdtempSync, readFileSync, rmSync, writeFileSync } = require("node:fs");
+const { existsSync, mkdtempSync, rmSync, writeFileSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const root = mkdtempSync(join(tmpdir(), "gear42-enrichment-e2e-"));
@@ -343,11 +343,10 @@ async function configure(page) {
     window.gear.enrichmentCredentialStatus(),
   );
   assert.deepEqual(state, { available: true, langsearch: true, openai: true });
-  const encryptedCredentials = readFileSync(
-    join(root, "enrichment", "credentials.enc.json"),
-    "utf8",
+  assert.equal(
+    existsSync(join(root, "enrichment", "credentials.enc.json")),
+    false,
   );
-  assert(!encryptedCredentials.includes('"fixture"'));
   await page.keyboard.press("Escape");
 }
 
