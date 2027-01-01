@@ -4,15 +4,17 @@
 - 0.2.0 — Articles, familles, recherche, consultation, édition, historique et définition du format rédactionnel avec références de propriétés.
 - [0.3.0 — Dictionnaire technique et gestion des propriétés](docs/feuille-0.3.md) — Ordre validé. [Schémas 4 à 8](docs/modele-0.3.md) et [étapes 5 à 10 vérifiées en local](docs/technique-0.3.md).
 
+La [trajectoire V1](#trajectoire-v1) tient compte des décisions postérieures aux premiers jalons. Les bilans datés ci-dessous conservent leur périmètre historique.
+
 ## Priorités retenues à partir de la 0.3.0
 
 **0.4.0 validée localement** — Voir la [recette consolidée](docs/feuille-0.4.md). Version et schéma SQLite 10. Le jalon n’est pas préparé pour diffusion.
 
 **Livrer ensemble l’enrichissement assisté et la génération de fiches produit PDF.** L’utilisateur doit pouvoir gérer ses références, retrouver un équipement, compléter ses caractéristiques à partir de sources identifiées, vérifier les données et publier la fiche avec son image principale. La gestion d’une image par article est prioritaire même sans médiathèque.
 
-Le report des catalogues PDF multiproduits, des collections et des plans de chargement est validé. La médiathèque complète et la gestion documentaire peuvent également attendre la V2. Ces reports ne concernent ni la base articles, ni les échanges de catalogues, ni les preuves attachées aux valeurs.
+Le report des catalogues PDF multiproduits, des collections et des plans de chargement est validé. La médiathèque avancée peut attendre la V2. Le socle documentaire partagé est requis en V1. Ces reports ne concernent ni la base articles, ni les échanges de catalogues, ni les preuves attachées aux valeurs.
 
-### Ordre de livraison validé
+### Ordre de livraison historique
 
 La 0.3.0 fournit déjà le dictionnaire, les sources et l’aperçu FR/EN nécessaires à une première fiche.
 
@@ -30,36 +32,46 @@ La 0.3.0 fournit déjà le dictionnaire, les sources et l’aperçu FR/EN néces
 
 **Intervention technique CI publique (hors jalon fonctionnel)** — ✅ Commit `794af01`; run public `53120463339` vert, six jobs réussis, onze parcours Electron par plateforme. Stabilisation Electron, compilation unique des parcours UI, suppression de DEP0190 et séparation CI légère / qualification manuelle. Aucun travail fonctionnel 1.0.0 n’est engagé.
 
-### 0.11.0 · maturité du catalogue et recette locale
+## Trajectoire V1
 
-Le jalon n’est pas clôturé. Son premier incrément consolide le modèle article et l’enrichissement documentaire. La recette manuelle finale du mainteneur est validée (18/18); l’infrastructure isolée et les commandes `npm run recette` / `npm run recette:auto` sont disponibles. La migration 15→16 corrige uniquement l’impédance et ne constitue pas la migration structurelle. Les résultats, limites et preuves automatisées sont consignés dans [le protocole de recette isolée](docs/protocole-recette.md) et [la recette du modèle article](docs/recette-modele-article.md). La qualification du bundle macOS reste distincte et non acquise.
+### Acquis et jalon 0.11.0 ouvert
 
-Le [dossier d’architecture du référentiel commun](docs/architecture-referentiel-commun.md) décrit le principe A validé et les décisions techniques encore ouvertes. La recette interactive et automatisée utilise un profil contrôlé par Gear42 et des fixtures locales. Les écritures natives du système hors chemins configurables restent une limite documentée; aucun bundle macOS packagé n’est qualifié par cette infrastructure. Ne pas réutiliser de catalogue réel.
+Le socle article et le dossier documentaire ont été publiés sur `main` avec la [recette finale 18/18](docs/recette-modele-article.md). Le [protocole isolé](docs/protocole-recette.md) consigne les résultats de développement, dont 159 tests métier, onze parcours Electron et cinq groupes de recette. Les commits `93f0c3f`, `50a4d96`, `a7f4075` et `ca81bf9` conservent la version 0.10.0. SQLite 16 fonctionne encore par catalogue. La correction 15→16 de l’impédance est acquise. Le bundle macOS reste à qualifier séparément.
 
-### Trajectoire proposée vers la V1 · sans numéros de versions supplémentaires
+**Décisions V1.** [Référentiel commun](docs/architecture-referentiel-commun.md), catalogues logiquement distincts, SQLite local par défaut, PostgreSQL premier serveur, stockage documentaire partagé, portabilité dans les deux sens et échanges CSV/XLSX/ODS. Seuls SQLite par catalogue et CSV/XLSX sont disponibles aujourd’hui parmi ces moteurs et formats. Repartir d’un référentiel vierge en préservant les anciennes bases de test. Aucune conversion historique obligatoire.
 
-Les étapes ci-dessous ordonnent les dépendances; elles ne constituent pas une attribution de versions ni une autorisation d’implémentation.
+**Périmètre validé pour 0.11.0.** Les travaux restants se limitent aux étapes 1 et 2, avec conservation du schéma SQLite 16. Le nouveau référentiel commun commencera au jalon suivant, à partir de l’étape 3. Voir [l’audit](docs/audit-persistance.md) et [la fiche de travail](docs/chantier-persistance-sqlite.md). Le maintien de la compatibilité observable pendant l’extraction permettra d’attribuer séparément les régressions du futur modèle. L’implémentation reste à engager dans une session dédiée.
 
-| Étape proposée                                        | Objectif, livrables et dépendances                                                                                                                                                            | Qualification et risques                                                                                                                                           |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Corrections du socle article                          | ✅ Corrections et enrichissement documentaire consolidés; recette manuelle finale du mainteneur 18/18. Commit local intermédiaire préparé dans ce chantier.                                   | Les échanges tabulaires de dimensions et exemptions restent incomplets et planifiés; les tests simulés ne remplacent pas la validation humaine continue.           |
-| Isolation de qualification                            | ✅ Mode interactif/automatisé, chemins Electron redirigés avant les services, manifeste, échec fermé, catalogue isolé, secrets inaccessibles et fournisseurs externes bloqués.                | La qualification du bundle reste distincte; les écritures natives hors chemins contrôlés par Electron sont documentées comme limite.                               |
-| Conception détaillée commune                          | Arbitrer identité, propriétés/familles, appartenances, activation, relations, portée des données, archives, accès multi-moteurs. Produire schéma logique, contraintes, contrats et ADR.       | Revue des invariants et prototypes synthétiques; aucune fusion de bases. Risque principal : faux rapprochements et conflits d’historique.                          |
-| Frontières de persistance                             | Extraire transactions/ports async et adaptateur SQLite sans changement de données; établir tests de contrat, erreurs et mesures.                                                              | Régression des parcours sur SQLite; vérifier le coût Electron et les écritures concurrentes. Pas de dépendance structurante sans décision.                         |
-| Référentiel commun SQLite                             | Implémenter base partagée, catalogue minimum, appartenances et scopes; conserver associations dans leur catalogue.                                                                            | Deux catalogues partagent une référence, corrections propagées, associations refusées entre/inactives. Migration testée sur copies et procédure de retour arrière. |
-| Configuration et menus                                | Paramètres généraux distincts, sélection moteur/référentiel/catalogue, configuration IA existante, commandes natives liées aux mêmes services.                                                | Tests FR/EN, par OS et états déconnecté/non initialisé. Pas de secrets renderer ni d’initialisation distante implicite.                                            |
-| Sauvegarde, migration et interopérabilité de fichiers | Sauvegarde globale, export autonome de catalogue, import/réconciliation, gestion des médias; mapping commun et formats.                                                                       | Hashs, conflits explicites, restauration sans écrasement, tests de round-trip. Ne pas confondre archives et tableurs.                                              |
-| Formats tabulaires et enrichissement                  | Compléter dimensions et exemptions dans CSV/XLSX via mapping; étudier ODS puis implémenter son adaptateur si qualifié; reprendre les propositions physiques ambiguës si la recette le révèle. | Fournisseurs simulés, conversions explicites, provenance et tests humains. XLS reste exclu; aucune forme ambiguë n’est acceptée sans vérification.                 |
-| Qualification fonctionnelle et performances           | Mesures synthétiques reproductibles, compatibilité, publication multi-catalogue, intégrité, sécurité, migration et parcours sur les OS ciblés.                                                | Seuils établis à partir des mesures; aucune plateforme, base ou taille de catalogue revendiquée sans exécution réelle.                                             |
-| Distribution et V1                                    | Stabiliser après les étapes précédentes; choisir paquet, signature et matrice support dans un chantier dédié.                                                                                 | Bundle qualifié uniquement dans le profil isolé; versions et rapports identifiés. Ne pas confondre la recette locale actuelle avec une distribution prête.         |
+### Treize étapes validées avant la V1
 
-**Moteurs proposés.** SQLite est le seul moteur à garder par défaut et à qualifier d’abord. L’abstraction doit être conçue avant le schéma commun. Pour éprouver un serveur relationnel, PostgreSQL est une option candidate de prototype; ce n’est ni une décision d’ordre ni un support promis. MariaDB/MySQL et Microsoft SQL Server demandent des adaptateurs et qualifications distincts; la compatibilité n’est pas déduite d’un query builder. Avant V1, proposer SQLite plus au plus un moteur serveur effectivement qualifié si un besoin utilisateur le justifie; sinon V1 peut rester SQLite avec la frontière d’adaptation validée, en documentant la limite. L’ordre de qualification des autres moteurs reste à valider.
+Chaque étape livre un résultat qualifiable. Les numéros indiquent un ordre de travail et les dépendances minimales. Les parcours existants restent utilisables jusqu’à validation de leur remplacement.
 
-### Post-V1
+| Étape et prérequis                                  | Livrable                                                                                                       | Contrôle de sortie et risque à couvrir                                                                                                       |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Frontière de persistance sur l’existant          | Sessions, lectures et commandes métier asynchrones, unité de travail SQLite et erreurs typées                  | Recherche puis fiche avec relations, échec injecté sans commit anticipé ni perte du brouillon                                                |
+| 2. Contrats SQLite après 1                          | Adaptateur isolé, contrats réutilisables et mesures initiales                                                  | Suites existantes, verrou, reprise, imports atomiques, migrations et sauvegarde 16 sans régression                                           |
+| 3. Nouveau référentiel SQLite après 2               | Initialisation distincte, premier catalogue, identités, dictionnaire et migrations versionnées dès la création | Création à vide, réouverture, évolution sur copies et refus du dernier retrait. Aucune modification des bases antérieures                    |
+| 4. Services communs et contextuels après 3          | Révisions, double validation, affectations, familles, activation et associations contrôlées                    | Deux catalogues, une correction commune, codes indépendants, graphe sans cycle et suspension vérifiée sous concurrence                       |
+| 5. Parcours utilisateur après 4                     | Espaces Référentiel et Catalogue, création et affectation, badges de portée, paramètres et menus natifs        | Fiches non affectées, changements de catalogue, brouillons et conflits entre fenêtres. Préserver FR/EN et thèmes                             |
+| 6. Documents après 4, intégration avec 5            | Versions, empreintes, stockage géré, choix éditoriaux, adaptation IA et PDF                                    | Déduplication, droits et crédits, panne entre fichier et base, preuve distincte du média publiable                                           |
+| 7. Connexions après 2 et 5                          | Configuration SQLite, profils, coffre système, diagnostic, séparation ouverture/initialisation/transfert       | Profil invalide ou interruption sans fuite, création ni migration implicite. N’activer le choix serveur qu’après qualification               |
+| 8. PostgreSQL après 3 et 4, intégration avec 6 et 7 | Pilote évalué, adaptateur, migrations, droits, TLS, partage multiposte et instance temporaire dédiée           | Même suite de contrats, initialisation autorisée, requêtes annulées, validations concurrentes et partage indisponible                        |
+| 9. Qualification croisée après 8                    | Comparaisons SQLite/PostgreSQL, puis essai réseau autorisé sur base et compte dédiés                           | Deux postes, écritures concurrentes, reconnexion après commit incertain, tri, médias et performances comparables                             |
+| 10. Portabilité après 6 et 9                        | Sauvegarde globale, restauration isolée, archive de catalogue et import contrôlé                               | SQLite → PostgreSQL → SQLite et sens inverse, identifiants, preuves, droits, historiques et empreintes conservés, archives altérées refusées |
+| 11. Échanges après 4, 5 et 9                        | Table commune, mapping, normalisation, aperçu, conflits, rapport, CSV/XLSX complétés et ODS                    | Dimensions et exemptions, zéros initiaux, Unicode, unités, cellules vides, formules inertes, lot périmé sans écriture partielle              |
+| 12. Qualification fonctionnelle après 10 et 11      | Recette croisée et mesures sur petits et grands jeux synthétiques                                              | Comparer erreurs, temps et mémoire, conserver preuves automatisées et avis humain sur publication, langues et ergonomie                      |
+| 13. Distribution après 12                           | Préparation de la V1 pour macOS, Windows et Linux                                                              | Vérifier installation, mise à niveau, isolation réelle des paquets, coffre et intégrations sur chaque cible annoncée                         |
 
-- V2 envisagée : enrichissement par lots, fournisseurs/modèles configurables, profils, modèles locaux et configuration/inspection des prompts; médiathèque et publication avancées selon les orientations existantes.
-- V2 ou V3 : API de consultation et synchronisation différentielle des données techniques, identifiants stables, contrats versionnés, provenance, authentification, autorisations et conflits contrôlés. Aucun serveur, connecteur ERP ou protocole n’est retenu.
-- Le stock et la gestion de parc ne figurent dans aucun jalon Gear42.
+Concevoir les tests contractuels dès la première lecture et le manifeste portable avec le modèle commun. Après 0.11.0, il est recommandé d’éprouver les contrats sur une instance PostgreSQL jetable avant de généraliser les choix SQL. Les échanges et la portabilité peuvent ensuite avancer indépendamment. La qualification serveur réelle et celle des paquets restent des contrôles distincts.
+
+### Après V1 et exclusions
+
+- MariaDB, MySQL et Microsoft SQL Server après V1, chacun avec son adaptateur, ses migrations et sa qualification.
+- Enrichissement par lots, fournisseurs et modèles locaux ou distants configurables, profils, consultation et personnalisation des prompts et paramètres d’analyse. Stockage objet, médiathèque et publication avancées, collections, catalogues PDF multiproduits et plans de chargement différés.
+- API ERP en V2/V3 pour consulter et synchroniser les données techniques validées avec des identifiants stables, des contrats versionnés et des autorisations.
+- Hors périmètre permanent, gestion commerciale, stock, parc, inventaire, disponibilité, réservation, mouvements, achats, ventes, comptabilité et suivi individuel. XLS binaire exclu. Les quantités de composition, de besoin et de simulation et les capacités de conditionnement restent contextuelles.
+
+## Historique des recettes
 
 ### Recette 0.4.0 · Étape 1 terminée
 
@@ -71,7 +83,7 @@ Schéma 9, filtres de suivi, accès aux valeurs manquantes et image principale i
 
 ### Recette 0.4.0 · Étape 3 terminée
 
-[Enrichissement local](README.md#comparer-des-mesures-fournisseur) depuis le catalogue, un extrait, un fichier délimité ou un PDF texte. Décisions et preuves par révision, schéma 9 conservé. Compilation, 100 tests métier et six parcours Electron réussis. Vérification de l’équivalence 0,008 kΩ et 8 Ω, de l’arbitrage entre 126 et 129 dB SPL, du report, du refus et de la correction. Prochaine étape, validation et production de la fiche individuelle.
+[Enrichissement local](docs/feuille-0.4.md#3-rechercher-et-enrichir-les-propriétés-techniques) depuis le catalogue, un extrait, un fichier délimité ou un PDF texte. Décisions et preuves par révision, schéma 9 conservé. Compilation, 100 tests métier et six parcours Electron réussis. Vérification de l’équivalence 0,008 kΩ et 8 Ω, de l’arbitrage entre 126 et 129 dB SPL, du report, du refus et de la correction. Prochaine étape, validation et production de la fiche individuelle.
 
 ### Échanges complets prévus pour la 0.5.0
 
@@ -137,7 +149,7 @@ Le commit local `960ab87` conserve les six maquettes validées. Le [modèle SQLi
 
 ## Recette de la 0.2.0-dev.0 · Étape 8
 
-Sur macOS 27.3.1 arm64 avec Node 24.24.0, npm 11.6.2 et Electron 41.10.7, la compilation et les 51 tests de `npm test` ont réussi, sans échec ni test ignoré. Les trois [parcours Electron](README.md#vérifications-sur-macos-arm64) ont réussi sur profils temporaires après correction du sélecteur de thème dans le test général.
+Sur macOS 27.3.1 arm64 avec Node 24.24.0, npm 11.6.2 et Electron 41.10.7, la compilation et les 51 tests de `npm test` ont réussi, sans échec ni test ignoré. Les trois [parcours Electron](README.md#tests-et-qualification) ont réussi sur profils temporaires après correction du sélecteur de thème dans le test général.
 
 - **Fiche** — Un verrou SQLite maintenu pendant les tentatives de sauvegarde laisse les révisions inchangées. Le brouillon reste disponible et s’enregistre après libération. Le redémarrage, la restauration sélective et le rapprochement multifenêtre ont également été vérifiés.
 - **Catalogue et recherche** — Création, duplication, changement de famille visible dans les deux branches, archivage groupé, désarchivage, filtres, lecture exacte d’un QR et reconstruction de l’index.

@@ -1,131 +1,152 @@
-# Architecture cible du référentiel commun
+# Référentiel commun · architecture cible V1
 
-État : principe de base commune validé par le mainteneur; schéma physique, adaptateurs et migration non implémentés. Ce document décrit une cible et des propositions à arbitrer. Il ne qualifie aucun moteur autre que SQLite.
+**Décision du mainteneur.** Gear42 conserve Electron, React et TypeScript sur macOS, Windows et Linux, l’identité graphique, les thèmes, FR/EN, le renderer isolé et la licence GPL-3.0-or-later. L’installation locale utilise SQLite par défaut. PostgreSQL est le premier moteur serveur exigé pour la V1. La cible est une application de bureau qui se connecte à un référentiel à la fois.
 
-## Décisions validées et limites
+**Point de départ.** À `ca81bf9`, Gear42 0.10.0 utilise SQLite 16 par catalogue. La base commune, PostgreSQL, ODS et le transfert entre moteurs restent à réaliser et qualifier. Voir [l’audit du code](audit-persistance.md), [le premier chantier](chantier-persistance-sqlite.md), [la trajectoire](../ROADMAP.md) et [l’étude comparative historique](consolidation-modele-article.md). Les règles de portée et de cycle de vie ci-dessous remplacent les hypothèses antérieures. Les structures, noms, clés et protocoles techniques proposés restent à éprouver.
 
-- Une installation Gear42 utilise un référentiel commun contenant plusieurs catalogues.
-- Une référence technique a une identité stable, indépendante de ses appartenances. Ses données fondamentales ne sont stockées qu’une fois et une correction validée est visible par tous les catalogues qui l’utilisent.
-- Un catalogue contient des appartenances. Il peut activer/afficher une référence et porter les données de classement et les relations contextuelles.
-- Toutes les associations entre références sont limitées à un seul catalogue et à des références actives dans ce catalogue.
-- Un nouveau référentiel est initialisé avec au moins un catalogue. SQLite reste le moteur par défaut. L’architecture doit pouvoir accueillir d’autres moteurs relationnels, sans prétendre qu’ils sont déjà pris en charge.
-- Le stockage de travail, la sauvegarde complète, l’export autonome de catalogue et l’échange tabulaire sont des contrats distincts. Un catalogue exporté peut embarquer les références communes exactes dont il dépend.
-- Les catalogues et données réels ne sont pas modifiés dans le chantier de conception. Aucune refonte de persistance ni migration structurelle n’est incluse.
+## Modèle conceptuel
 
-La décision n’établit pas encore la portée de chaque champ, la stratégie exacte d’identité fabricant, le format d’archive, l’interface de connexion ou la technologie d’abstraction. Ces points sont identifiés comme arbitrages ci-dessous.
-
-## Schéma conceptuel
+Une seule base contient tous les catalogues du référentiel. Un article existe indépendamment de ses affectations. Le catalogue courant présente une vue du même article enrichie de données locales. L’archive autonome est un instantané transportable. Le référentiel reste dédié aux données techniques. Aucune appartenance n’exprime de possession ni de disponibilité.
 
 ```mermaid
 erDiagram
-    REPOSITORY ||--|{ CATALOG : contains
-    REPOSITORY ||--o{ TECHNICAL_REFERENCE : owns
-    TECHNICAL_REFERENCE ||--o{ MEMBERSHIP : appears_in
-    CATALOG ||--o{ MEMBERSHIP : contains
-    CATALOG ||--o{ FAMILY : classifies
-    FAMILY o|--o{ FAMILY : parent_of
-    MEMBERSHIP ||--o| PRIMARY_CLASSIFICATION : has
-    FAMILY ||--o{ PRIMARY_CLASSIFICATION : classifies
-    MEMBERSHIP }o--o{ FAMILY : secondary_classification
-    TECHNICAL_REFERENCE ||--o{ TECHNICAL_VALUE : has
-    TECHNICAL_PROPERTY ||--o{ TECHNICAL_VALUE : defines
-    TECHNICAL_REFERENCE ||--o{ TECHNICAL_REVISION : revises
-    TECHNICAL_REVISION ||--o{ VALUE_REVISION : records
-    TECHNICAL_VALUE ||--o{ VALUE_REVISION : changes
-    TECHNICAL_VALUE ||--o{ PROVENANCE : supported_by
-    TECHNICAL_PROPERTY ||--o{ APPLICABILITY : constrained_by
-    FAMILY o|--o{ APPLICABILITY : scopes
-    MEMBERSHIP o|--o{ APPLICABILITY : overrides
-    MEMBERSHIP ||--o{ CONTEXT_RELATION : owns
-    CONTEXT_RELATION }o--|| MEMBERSHIP : relates_to
-    TECHNICAL_REFERENCE ||--o{ MEDIA_DOCUMENT : documents
-    MEMBERSHIP ||--o{ MEDIA_DOCUMENT : presents
-    TECHNICAL_REFERENCE ||--o{ EXTERNAL_IDENTIFIER : identified_by
-    MEMBERSHIP ||--o{ EXTERNAL_IDENTIFIER : identified_by
+    REFERENTIEL ||--|{ CATALOGUE : contient
+    REFERENTIEL ||--o{ ARTICLE : identifie
+    ARTICLE ||--o{ APPARTENANCE : participe
+    CATALOGUE ||--o{ APPARTENANCE : affecte
+    CATALOGUE ||--o{ FAMILLE : organise
+    FAMILLE o|--o{ FAMILLE : contient
+    APPARTENANCE ||--o{ CLASSEMENT : recoit
+    FAMILLE ||--o{ CLASSEMENT : classe
+    CATALOGUE ||--o{ REGLE : configure
+    PROPRIETE ||--o{ REGLE : cible
+    REFERENTIEL ||--o{ PROPRIETE : definit
+    ARTICLE ||--o{ VALEUR_TECHNIQUE : possede
+    PROPRIETE ||--o{ VALEUR_TECHNIQUE : type
+    ARTICLE ||--o{ REVISION_COMMUNE : evolue
+    REVISION_COMMUNE }o--o{ SOURCE : justifie
+    APPARTENANCE ||--o{ REVISION_LOCALE : evolue
+    APPARTENANCE ||--o| VALEUR_INDICATIVE : documente
+    REFERENTIEL ||--o{ TYPE_ASSOCIATION : definit
+    TYPE_ASSOCIATION ||--o{ ASSOCIATION : contraint
+    APPARTENANCE ||--o{ ASSOCIATION : origine
+    APPARTENANCE ||--o{ ASSOCIATION : destination
+    ASSOCIATION ||--o| CONDITIONNEMENT : precise
+    APPARTENANCE ||--o{ BESOIN : exprime
+    BESOIN }o--o{ APPARTENANCE : propose
+    APPARTENANCE ||--o{ LIGNE_COMPOSITION : compose
+    LIGNE_COMPOSITION }o--|| APPARTENANCE : composant
+    ARTICLE ||--o{ DECLARATION_ORIGINE : documente
+    ARTICLE ||--o{ CLASSEMENT_DOUANIER : recoit
+    TERRITOIRE o|--o{ CLASSEMENT_DOUANIER : delimite
+    ARTICLE }o--o{ DOCUMENT : reference
+    DOCUMENT ||--|{ VERSION_DOCUMENT : conserve
+    VERSION_DOCUMENT }o--o| CONTENU : utilise
+    APPARTENANCE }o--o{ VERSION_DOCUMENT : selectionne
+    ARTICLE ||--o{ IDENTIFIANT_EXTERNE : correspond
+    APPARTENANCE ||--o{ IDENTIFIANT_LOCAL_EXTERNE : correspond
 ```
 
-Cardinalités et contraintes principales proposées :
+Le diagramme montre les dépendances principales. Le conditionnement au bout d’une association est lui-même un article. Le détail `CONDITIONNEMENT` sur la relation décrit la capacité. Les deux types d’identifiants externes distinguent les correspondances globales des correspondances locales.
 
-- Un référentiel contient au moins un catalogue. Une référence peut ne pas encore appartenir à un catalogue; elle peut avoir plusieurs appartenances. Le maintien d’un catalogue minimum est garanti par le service métier et, autant que possible, une transaction, car une contrainte SQL ordinaire ne peut pas protéger seule un minimum de lignes lors de suppressions concurrentes.
-- Une appartenance a une clé stable, référence un seul catalogue et une seule référence technique, et porte un état métier minimal `active` ou `inactive`. L’activation n’implique ni possession ni disponibilité. La nécessité d’un état distinct de visibilité reste à arbitrer.
-- Une famille appartient à un catalogue. Une appartenance a au plus une famille principale et peut avoir plusieurs familles secondaires. Les classements locaux ne modifient pas l’identité technique.
-- Une relation contextuelle a un catalogue propriétaire et deux appartenances de ce catalogue. Une contrainte de service et d’intégrité vérifie que les deux appartiennent à ce catalogue et sont actives à la création. Une référence d’un autre catalogue ne peut pas être une extrémité implicite.
-- Une capacité de conditionnement est portée par une relation contextuelle et est un entier positif si elle est renseignée. Les quantités de composition ou simulation gardent leur portée propre.
-- Toute révision technique est append-only et relie une modification à ses valeurs, source/provenance, auteur ou origine, horodatage et état de validation. Une mise à jour commune incrémente une révision canonique unique.
-- Suppression d’une appartenance ne supprime pas automatiquement la référence commune. Suppression définitive d’une référence est refusée tant que des appartenances ou révisions dépendantes existent, sauf politique d’archivage explicitement validée.
-- Les clés externes sont composées d’un espace de noms, d’une portée et d’une valeur. Un nom ou une désignation seule ne constitue pas une identité.
+## Répartition des données
 
-Les noms de tables sont conceptuels. Ils ne constituent pas un DDL cible.
+Les portées métier sont validées. Les modalités de représentation des éléments existants signalées comme propositions permettent de tester le découpage sans figer le SQL.
 
-## Cycle de vie des catalogues et appartenances
+| Portée                          | Données                                                                                                                                                                     | Règles d’usage                                                                                                                 |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Référentiel                     | Identité du référentiel, articles, marques et pays de marque, fabricants, domaines officiels, dictionnaires communs et leurs versions                                       | Identifiants permanents indépendants des codes, noms et langues                                                                |
+| Article                         | Nature, identification fabricant ou statut générique/interne, marque si pertinente, fabricant, modèle, référence fabricant principale et alternatives, statut commercial    | Historiser les anciennes références. Un SKU seul ne prouve pas l’identité                                                      |
+| Article                         | Désignation et description technique de référence, traductions, révisions et preuves                                                                                        | Les contenus communs restent éditables depuis le référentiel même sans affectation                                             |
+| Article                         | Dimensions principales L × H × P en mm, cotes en utilisation si différentes, poids net en kg, tare, cotes extérieures et intérieures utiles des conditionnements            | Une seule mesure intrinsèque par rôle. Préserver la présentation des caisses en cm, la précision et la provenance              |
+| Dictionnaire commun             | Propriétés, groupes sémantiques, libellés FR/EN, types, rôles, options, unités de référence, conversions et versions                                                        | Une création depuis un catalogue enrichit le dictionnaire sans activer la propriété ailleurs                                   |
+| Article et propriété            | Valeurs simples, plages, occurrences et cellules composées, texte et unité d’origine, normalisation, source, vérification, verrou et historique                             | Conserver zéro et faux, distinguer inconnu et sans objet. Les règles locales ne suppriment jamais une valeur                   |
+| Article et territoire           | Fabrications déclarées, origines douanières, justificatifs, certifications, conformité, SH et classements territoriaux datés                                                | Documenter les variantes et la portée, indépendamment du choix de publication                                                  |
+| Référentiel documentaire        | Images, PDF, plans, fiches, liens, versions, types, langues, auteurs, dates, sources, crédits, licences et restrictions                                                     | Rattachement multiple, image principale commune par article, droits opposables à toute sélection locale                        |
+| Référentiel                     | Types d’associations et contraintes, faits techniques fabricant sourcés                                                                                                     | Une assertion fabricant ne crée aucune relation active                                                                         |
+| Catalogue                       | Nom, identifiant, langue éditoriale, devise par défaut, familles, masque et séquence de codes, nomenclatures, applicabilité, validation, ordre, KPI et publication          | Chaque taxonomie est indépendante. Les préférences personnelles restent distinctes                                             |
+| Appartenance                    | Code interne et alias, classement principal et secondaires, activation, visibilité, validation locale, désignation et description personnalisées facultatives               | Proposition de conserver référence séquentielle, symboles générés, notes internes et mots-clés éditoriaux à cette portée       |
+| Appartenance                    | Une valeur de référence courante, devise, nature, date, source éventuelle, historique et visibilité                                                                         | Une modification n’affecte aucun autre catalogue                                                                               |
+| Appartenance                    | Image de substitution, sélection des documents, ordre, visibilité par audience et réglages de publication                                                                   | Hériter du commun à défaut de personnalisation, respecter les droits                                                           |
+| Catalogue et liens              | Associations et versions, préférences, sens de publication, capacités, besoins, compatibilités contextuelles, compositions, chargements, pesées et simulations enregistrées | Référencer les appartenances du catalogue, conserver les quantités théoriques dans leur contexte                               |
+| Traçabilité                     | Preuves et décisions techniques communes, révisions locales de classement, de relation et de publication, auteur, date et motif                                             | Proposition de lier les deux journaux par opération et de conserver les identifiants externes avec leur système et leur portée |
+| Installation ou utilisateur     | Langue d’interface, apparence, profil de connexion sans secret, sélection courante, paramètres IA, profils locaux de mapping                                                | Ne pas transporter les chemins ni l’identité du poste dans une archive                                                         |
+| Stockage sécurisé du système    | Secrets SQL, clés API, secrets TLS                                                                                                                                          | Accès du processus principal uniquement, aucune trace dans IPC vers React, journaux ou archives                                |
+| Données dérivées et temporaires | Index, miniatures, cache de requêtes, prévisualisations, calculs, brouillons et fichiers temporaires                                                                        | Recalculables ou privés. Séparer les décisions et justificatifs durables des caches                                            |
 
-1. Initialiser un référentiel avec SQLite par défaut et créer atomiquement son premier catalogue.
-2. Créer d’autres catalogues dans la même base. Un catalogue peut être vide; le référentiel commun peut également avoir des références sans appartenance, si cette option est confirmée.
-3. Créer une référence depuis un catalogue : écrire l’identité technique commune et, dans la même transaction, créer son appartenance active au catalogue courant.
-4. Affecter une référence existante : sélectionner son identité stable puis créer une appartenance distincte avec code interne et classement locaux. Toute modification technique affichée dans cette fiche reste commune et doit indiquer sa portée multi-catalogue.
-5. Désactiver ou retirer une appartenance : conserver la référence commune. Préserver les associations historiques, mais les rendre inactives/inexploitables tant que leurs membres requis ne sont pas tous actifs. La restauration éventuelle à la réactivation demande un arbitrage sur les associations obsolètes et supprimées.
-6. Supprimer un catalogue : retirer ses appartenances et relations contextuelles selon une politique transactionnelle, sans supprimer une référence qui a d’autres appartenances. Le sort des médias et documents sans autre usage doit être traité par référence, provenance et droits.
+## Modèle logique proposé
 
-La « suppression » utilisateur doit être distinguée de l’archivage de référence et du retrait d’une appartenance. Il reste à décider si le retrait est réversible, comment les publications historiques restent reproductibles et quelle action est permise lorsqu’une référence sans appartenance est encore liée à des documents ou révisions.
+Les clés entre parenthèses expriment des dépendances métier. Une clé de référentiel commune à toutes les entités est implicite dans une base. Les références entre référentiels sont interdites dans les données de travail.
 
-### Associations et activation
+- **Identités.** `Article(id)`, `Catalogue(id)` et `Appartenance(id, catalogue, article)` ont des identifiants opaques stables, par exemple UUID. Unicité du couple catalogue/article, même en cas de retrait réversible. L’article a de zéro à plusieurs appartenances. Une affectation retrouve l’identité retirée et préserve son journal. Réserver les anciens codes dans leur catalogue. Pour un identifiant externe, conserver système, périmètre, valeur et période, avec une seule cible de la portée annoncée.
+- **Contenu.** Une version de texte porte propriétaire, champ, langue, contenu et révision source. Pour chaque champ, chercher d’abord la personnalisation de la langue demandée puis le commun de cette langue, avec repli contrôlé vers la langue de référence. Retirer une personnalisation restaure l’héritage. Toute écriture indique explicitement sa portée. Ne jamais recopier un texte hérité comme personnalisation implicite.
+- **Classement.** `Famille(catalogue, id, parent?)` forme une forêt sans cycle. `Classement(appartenance, famille, rôle)` impose un même catalogue, une seule occurrence par paire, zéro ou une principale en brouillon, une à la validation locale et plusieurs secondaires possibles. Toutes les profondeurs sont admises. Ajouter un enfant ne déplace aucun article. Filtrer un parent inclut ses affectations directes et ses descendants.
+- **Technique.** `Définition(propriété, version)` référence unités, options et rôles versionnés. `Occurrence(article, propriété, id, versionDéfinition)` contient des cellules par rôle. Une preuve relie la révision du fait, sa source versionnée, l’extrait et sa localisation. Distinguer les calculs intrinsèques des calculs dépendant du catalogue. Un résultat contextuel ne remplace jamais la mesure commune.
+- **Règles.** `Règle(catalogue, propriété, cible, version)` vise le catalogue par défaut, une famille ou une appartenance, exclusivement. Appliquer les surcharges de la racine à la famille principale puis à la fiche. Les secondaires servent au classement. Une exclusion laisse la valeur commune consultable comme exception, hors exigences et enrichissement ciblé. Le groupe Électricité ne rend pas l’impédance applicable. Préserver les règles explicites pour amplification, enceintes passives ou haut-parleurs sans généraliser à Audio ou aux consoles.
+- **Origines et valeur.** `Déclaration(article, nature, pays, période, source)` permet plusieurs fabrications et justificatifs. `ClassementDouanier(article, territoire?, système, édition, code)` exige le territoire pour les compléments. `Valeur(appartenance, révision)` conserve les versions antérieures et distingue au plus une valeur courante.
+- **Documents.** `Rattachement(article, document)` est multiple dans les deux sens. La sélection locale doit viser une version rattachée à l’article de cette appartenance. Au plus une image principale commune et un remplacement par appartenance. Un contenu binaire peut servir plusieurs versions distinctes.
+- **Traçabilité.** Chaque objet modifiable possède une révision. Conserver pour chaque changement l’identité de l’opération, les versions avant/après, l’acteur, l’instant, le motif et les preuves. Une restauration écrit une nouvelle révision. Une validation locale référence les révisions commune, contextuelle et de règles examinées. Si une dépendance significative change, signaler la revue nécessaire avant publication, sans altérer la validation d’un autre catalogue pour une modification purement locale.
 
-Une association se crée seulement si les deux appartenances actives existent dans le même catalogue. Cette invariance doit être garantie par l’API métier transactionnelle; une simple vérification React ne suffit pas. Pour prévenir les courses, la transaction relit les états et les références sous contrainte/verrou approprié au moteur. La désactivation d’une extrémité n’efface pas en silence les associations, compositions, révisions ni publications passées. Le système doit soit marquer les relations comme suspendues et expliquer leur reprise, soit exiger le traitement préalable des relations; ce choix est ouvert.
+## Cycle de vie et publication
 
-Les associations fabricant sourcées (par exemple une compatibilité publiée par un constructeur) sont des faits techniques documentés. Les relations sélectionnées pour un usage, une composition ou une publication restent contextuelles. Leur représentation distincte et leur duplication éventuelle entre catalogues sont à arbitrer.
+L’interface cible distingue **Référentiel articles** et **Catalogue courant**. La disposition graphique reste libre. Depuis le référentiel, créer une référence sans affectation est autorisé. Depuis le catalogue, une seule transaction peut créer la référence et son appartenance ou rattacher une référence existante. Afficher la portée d’une correction commune et les catalogues concernés avant confirmation.
 
-## Matrice de portée des données
+| Axe indépendant            | Règle                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Existence et archivage     | Initialiser avec au moins un catalogue, même vide. Protéger le dernier catalogue sous verrou de référentiel. Archiver globalement suspend les usages actifs. Restaurer conserve l’identité et impose une revue des liens                                                                                                                |
+| Validation commune         | Brouillon, à revoir si nécessaire, validé. Vérifier nature, marque et SKU fabricant si requis, désignation, cohérence technique, poids et dimensions applicables finis et strictement positifs. Générique et Fabrication interne sans marque ni SKU possibles, immatériel sans mesures. Archivé reste un état distinct de la validation |
+| Statut commercial          | Un modèle arrêté peut rester validé et actif                                                                                                                                                                                                                                                                                            |
+| Appartenance et activation | Affectation possible en cours de constitution. Désactiver suspend les liens. Retirer conserve les données et le journal nécessaires à la restauration. Retirer le dernier rattachement conserve l’article                                                                                                                               |
+| Validation contextuelle    | Vérifier code interne, famille principale, validité des secondaires, exigences locales, associations, montant et devise éventuels                                                                                                                                                                                                       |
+| Visibilité éditoriale      | Masquer un article actif du public laisse les usages internes disponibles. Exiger article non archivé, appartenance active, visibilité, deux validations à jour et droits suffisants pour publier une fiche publique complète. Conserver les documents de travail avec avertissements                                                   |
 
-| Groupe                                                  | Portée cible provisoire                                               | Analyse et arbitrage                                                                                                          |
-| ------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| Identité stable et historique de révisions techniques   | Référentiel / référence commune                                       | UUID ou identifiant opaque stable; variante et révision fabricant à distinguer                                                |
-| Nature, marque, SKU fabricant, identification fabricant | Commune                                                               | Clarifier les marques génériques/internes et les références sans SKU                                                          |
-| Désignation fabricant                                   | Commune candidate                                                     | Distinguer une désignation source d’un libellé de catalogue                                                                   |
-| Code article interne, alias locaux                      | Appartenance au catalogue                                             | Unicité et génération par catalogue; conserver les anciens identifiants comme correspondances                                 |
-| Poids, dimensions et autres valeurs techniques sourcées | Référence commune                                                     | Valeur, unité, source, historique et validation doivent être atomiques                                                        |
-| Propriétés, unités, choix et nomenclatures              | Arbitrage entre vocabulaire commun et paramétrage local               | Un identifiant de propriété doit être stable; concepts techniques partagés et correspondance aux familles locales à concevoir |
-| Famille principale et secondaires                       | Appartenance                                                          | Les taxonomies diffèrent; elles ne peuvent seules définir l’applicabilité commune                                             |
-| Règle d’applicabilité                                   | Propriété commune, profil de vocabulaire, appartenance ou combinaison | Définir où se trouvent les règles universelles et exceptions locales sans altérer la valeur commune                           |
-| Sources et provenance des caractéristiques              | Référence commune candidate                                           | Garder les preuves attachées à la révision exacte; décider si notes internes sont privées au catalogue                        |
-| Compatibilité fabricant documentée                      | Référence commune candidate                                           | Source et périmètre fabricant requis                                                                                          |
-| Associations, conditionnements, compositions et besoins | Relation propre au catalogue                                          | Les deux extrémités doivent être actives dans ce catalogue                                                                    |
-| Médias et documents fabricant                           | Référence commune candidate                                           | Droits, langues, révisions et conservation                                                                                    |
-| Médias éditoriaux, crédits ou documents locaux          | Catalogue/appartenance                                                | Distinguer média partagé d’un choix de publication local                                                                      |
-| Paramètres de publication et public/interne             | Catalogue ou appartenance                                             | Les exports doivent respecter la portée locale et la révision publiée                                                         |
-| Valeur indicative et informations douanières            | Ouvert, probablement catalogue et daté                                | Origine, destination, date et contexte documentaire peuvent différer                                                          |
-| Identifiants externes                                   | Référence ou appartenance selon namespace                             | Stocker système, portée, valeur et historique; pas de rapprochement approximatif                                              |
-| Paramètres de connexion, préférences et modèle IA       | Installation/utilisateur                                              | Hors référentiel métier; secrets dans le stockage système sécurisé                                                            |
-| Cache d’enrichissement, calculs et aperçus              | Temporaire, indexé par identité et révision                           | Ne pas traiter une proposition/cache comme une donnée validée                                                                 |
+Désactiver, masquer, retirer, archiver et restaurer sont des commandes distinctes. Avant suppression définitive, contrôler dans la transaction les appartenances, liens, historiques, preuves, médias et publications, présenter l’impact et exiger confirmation. Refuser si la conservation de dépendances n’est pas garantie. Retirer un catalogue ne doit jamais détruire ses articles communs ni les journaux d’autres catalogues. Aucune cascade silencieuse.
+
+### Associations et conditionnements
+
+Le dictionnaire commun extensible porte type, libellés FR/EN, orientation, inverse, réciprocité, attributs permis et contraintes. Types envisagés pour conditionnement, accessoire, compatibilité, montage, alternative, composition, complément et liens personnalisés. Prévoir les compositions imbriquées et les extensions sans imposer un éditeur général en V1.
+
+`Association(id, catalogue, type, départ, arrivée, révision, état)` référence deux appartenances distinctes par clés composites incluant le même catalogue. Normaliser l’ordre des paires symétriques et déduire la réciproque. Interdire les doublons identiques et l’auto-référence. Chaque besoin et chaque ligne de composition ou de chargement cible uniquement des membres du même catalogue. Un conditionnement a ses propres dimensions extérieures et utiles et son poids à vide. La capacité maximale est un entier strictement positif porté par le lien, distinct du nombre utilisé dans une composition ou une simulation. Conserver le conditionnement préféré par contexte.
+
+**Proposition de contrôle concurrent.** Sérialiser d’abord les mutations du graphe par catalogue. Relire les deux appartenances actives, les états globaux et les révisions sous la même protection. Vérifier les chemins transitifs de composition et de conditionnement, y compris les chemins mixtes de contenance, dans un sens canonique contenant → contenu. Une clé étrangère ne garantit pas l’activité. Doubler le contrôle métier par une protection en base sur les mutations de liens et d’états. Tester deux ajouts concurrents qui formeraient ensemble un cycle.
+
+Désactiver une extrémité suspend immédiatement les liens concernés dans la même opération. Exclure les liens suspendus des nouveaux calculs et publications, signaler une composition incomplète et conserver les résultats historiques. Réactiver exige une revue des deux extrémités, des règles, capacités, doublons et cycles. Proposer la reprise explicite des liens valides, jamais celle d’un lien supprimé. Journaliser suspension, reprise et retrait.
+
+**Cas témoin.** X8 est active dans A et B. LA12X et la caisse de quatre ne sont actives que dans A. La relation X8–LA12X et la capacité 4 sont propres à A. B refuse ces liens. Une correction commune du poids apparaît dans les deux vues, sans changer le code de B ni sa désignation personnalisée. Si B exclut l’impédance, la preuve reste accessible hors nomenclature.
+
+### Origine, conformité et valeur
+
+- Distinguer pays de la marque, pays de fabrication déclarés (zéro à plusieurs par article) et origine douanière déclarée. Ne rien déduire de l’un à l’autre. Documenter source, période, variante et justificatif de chaque déclaration. La provenance d’expédition est hors périmètre.
+- Conserver en commun certifications, conformité et classement SH/HS à six chiffres si applicable. Pour chaque complément, associer article, territoire, système, édition ou période, code texte conservant ses zéros, codes additionnels éventuels, preuve et décision. Prévoir NC/CN à huit chiffres et TARIC à dix. Les suggestions automatiques exigent validation humaine. Pas de calcul de droits ou taxes, déclaration, détermination automatique d’origine préférentielle, gestion d’expédition ou synchronisation réglementaire en V1.
+- Dans **Origine et douane**, une appartenance a au plus une valeur courante facultative et son historique. Montant décimal exact, devise ISO 4217 initialisée depuis le catalogue et modifiable, nature, date de référence, source facultative et visibilité. Natures envisagées — indicative, acquisition, remplacement, assurance, déclarée ou autre précisée. Conserver la devise des valeurs déjà saisies lors d’un changement de défaut. Un changement de devise ne convertit jamais le chiffre.
+- Proposition de transport du montant en texte décimal canonique, conservation exacte de l’échelle, calcul décimal contrôlé et rendu FR/EN en dernier lieu. Distinguer absence et zéro. Limiter quantités et totaux aux compositions, besoins ou simulations, avec sous-totaux séparés par devise. Pas de quantité intrinsèque, tarification, remises, marges, TVA, facturation, amortissement ou valorisation de stock.
 
 ## Architecture applicative proposée
 
 ```mermaid
 flowchart LR
-    UI[React renderer] -->|contrats IPC typés| PRELOAD[Preload isolé]
-    PRELOAD --> MAIN[Processus principal Electron]
-    MAIN --> APP[Services applicatifs et règles métier]
-    APP --> PORTS[Ports de persistance / unités de travail]
-    PORTS --> SQLA[Adaptateur SQLite]
-    PORTS -. futurs adaptateurs qualifiés .-> SQLB[MariaDB / MySQL]
-    PORTS -. futurs adaptateurs qualifiés .-> SQLC[PostgreSQL / SQL Server]
-    SQLA --> DB[(Référentiel commun)]
-    SQLB -.-> REMOTE[(Référentiel relationnel)]
-    SQLC -.-> REMOTE
-    APP --> EXCHANGE[Services d’échange]
-    EXCHANGE --> CSV[Adaptateur CSV]
-    EXCHANGE --> XLSX[Adaptateur XLSX]
-    EXCHANGE -. à implémenter .-> ODS[Adaptateur ODS]
-    APP --> ENR[Pipeline d’enrichissement]
-    ENR --> SECRETS[Gestion sécurisée des secrets]
-    APP --> PDF[Publication documentaire]
-    MIG[Migrations versionnées par moteur] --> SQLA
-    MIG -.-> SQLB
-    MIG -.-> SQLC
+    UI[React] --> P[Preload isolé et IPC typé]
+    P --> M[Processus principal Electron]
+    M --> S[Services applicatifs et règles métier]
+    M --> C[Paramètres et coffre système]
+    C --> CON[Connexions]
+    S --> U[Contrats métier et unité de travail]
+    U --> L[Adaptateur SQLite]
+    U --> G[Adaptateur PostgreSQL]
+    CON --> L
+    CON --> G
+    MIG[Migrations propres à chaque moteur] --> L
+    MIG --> G
+    S --> D[Stockage documentaire local ou partagé]
+    S --> E[Mapping et adaptateurs CSV XLSX ODS]
+    S --> A[Enrichissement et décisions]
+    C --> A
+    S --> F[Publication PDF]
+    S --> B[Archives portables]
+    B --> D
 ```
 
-Le renderer ne reçoit ni handle de base, ni SQL, ni secret. Les services applicatifs reçoivent des ports métier et un contexte transactionnel explicite. Les adaptateurs gèrent les requêtes dialectales, contraintes, conversions de types, erreurs, pagination et migrations. Les adaptateurs CSV/XLSX/ODS fournissent une représentation tabulaire à un service de mapping indépendant; import, enrichissement et génération PDF consomment les contrats métier, pas le pilote SQL.
-
-La base actuelle n’est pas déjà abstraite de cette manière. `desktop/sqlite.ts` expose l’implémentation `SQLite` et plusieurs modules importent directement `DatabaseSync` / `node:sqlite` ou acceptent `DatabaseSync`. Le service `Repository` de `desktop/service.ts` est un contrat applicatif général, mais les use cases et stores sont étroitement liés aux synchrones `prepare`, aux types SQLite et à des primitives propres à SQLite. La plupart des requêtes sont dans les services/stores plutôt que derrière un port unitaire commun. Les sauvegardes, migrations et recherche sont explicitement SQLite.
+Le processus principal vérifie émetteur, session et périmètre. React reçoit des projections sérialisables et des diagnostics assainis. Les services pilotent les transactions, règles et décisions. Ne transmettre aucune donnée secrète aux journaux ou aux rapports d’erreur. Les adaptateurs possèdent SQL, connexions, contraintes, traduction des erreurs, délais et migrations. Les contrats sont asynchrones et expriment des opérations métier. Voir les [contrats et transitions](chantier-persistance-sqlite.md) et [l’inventaire SQLite](audit-persistance.md).
 
 ### Options de persistance
 
@@ -136,96 +157,88 @@ La base actuelle n’est pas déjà abstraite de cette manière. `desktop/sqlite
 | Query builder                                            | Typage et génération de dialecte, SQL encore contrôlable, abstraction moins haute qu’un ORM                       | Le builder ne gomme pas toutes les différences; migrations, recherche, transactions, drivers et packaging restent à qualifier                                  | À évaluer dans une tranche technique isolée avant dépendance              |
 | ORM                                                      | Mapping relationnel et migrations peuvent accélérer des parcours courants                                         | Risque de masquer les transactions/scopes complexes et d’imposer un modèle; plusieurs adaptateurs/clients; poids, génération et packaging Electron à qualifier | Aucun choix recommandé sans prototype comparatif                          |
 
-Recommandation de progression : préserver d’abord les règles métier, remplacer les signatures `DatabaseSync` par des contrats d’opérations et d’unités de travail au rythme des domaines, et garder l’adaptateur SQLite comme premier backend. Ne pas exposer un « handle SQL générique » aux services. Mesurer la complexité d’un second moteur sur un domaine représentatif avant d’arrêter builder/ORM/pilotes. Toute dépendance de pilote ou d’abstraction requiert évaluation de licence, maintenance, sécurité, Electron/macOS/Windows/Linux, secrets, TLS, migrations et tests de contrat.
+Préserver d’abord les règles métier, remplacer les signatures `DatabaseSync` par des contrats d’opérations et d’unités de travail au rythme des domaines, et garder l’adaptateur SQLite comme premier backend. Ne pas exposer un « handle SQL générique » aux services. Mesurer la complexité d’un second moteur sur un domaine représentatif avant d’arrêter builder/ORM/pilotes. Toute dépendance de pilote ou d’abstraction requiert évaluation de licence, maintenance, sécurité, Electron/macOS/Windows/Linux, secrets, TLS, migrations et tests de contrat.
 
-Les services actuels sont majoritairement synchrones, utilisent transactions `BEGIN IMMEDIATE`, `RETURNING`, `ON CONFLICT`, index partiels, `STRICT`, `PRAGMA`, FTS et triggers SQLite. Les moteurs distants impliquent des opérations réseau asynchrones, délais, annulations, erreurs de connexion et accès concurrents multi-clients. Une conversion synchrone triviale ne suffira pas. Prévoir des ports async, des transactions courtes, des révisions optimistes pour éditions multi-fenêtres/clients, des contraintes SQL pour invariants et une politique de retry limitée aux erreurs transitoires sans rejouer une opération non idempotente.
+### Concurrence et exploitation
 
-SQLite reste premier et seul moteur qualifié. La séquence proposée est : SQLite commun; abstraction testée au-dessus de SQLite; prototype d’un backend serveur sur une copie synthétique; qualification de ce moteur; puis étude d’autres dialectes. MariaDB/MySQL, PostgreSQL et SQL Server sont des cibles d’étude, sans promesse de support V1 avant mesure des coûts, packaging et tests. Choisir l’ordre de ces moteurs reste un arbitrage produit.
+Pour PostgreSQL, réserver une connexion par unité de travail, borner le pool, les attentes et l’annulation. Contrôler les versions attendues dans les écritures conditionnelles et vérifier les lignes affectées. En cas de conflit, restituer l’état courant et conserver le brouillon pour comparaison. Pour une opération mixte, vérifier aussi les versions des appartenances et du graphe touchés. Verrouiller dans un ordre stable, en particulier lors d’un archivage couvrant plusieurs catalogues. Une simple notification entre fenêtres ne couvre pas deux postes. Proposer une relecture des révisions à la reprise de focus et avant mutation ou publication, puis mesurer le besoin d’un rafraîchissement périodique.
 
-## Migration depuis les catalogues existants
+Une coupure avant confirmation du commit peut laisser le résultat inconnu. Retrouver l’opération par identifiant stable et empreinte de commande après reconnexion, puis confirmer ou soumettre à reprise contrôlée. Interdire le rejeu aveugle. Traiter séparément délai, annulation, conflit, indisponibilité, intégrité, droits et schéma incompatible. Les transactions ne restent pas ouvertes pendant un dialogue, une requête IA, une copie de fichier ou un rendu PDF.
 
-La migration structurelle est distincte de 15→16, qui ne supprime que la règle globale d’impédance. Une migration future vers le référentiel commun ne reçoit pas encore de numéro de schéma.
+## Stockage documentaire V1
 
-Étapes proposées pour étude et prototype sur copies :
+**Décision.** Gérer les fichiers hors SQL avec identifiants, empreintes SHA-256 et métadonnées en base. Un document peut décrire plusieurs articles. Une nouvelle version conserve l’ancienne, les liens, les crédits et les preuves. Détacher une sélection locale ne supprime aucun fichier. Une source d’enrichissement ne donne aucun droit de publication.
 
-1. Inventorier et vérifier les sauvegardes source; figer leurs hashes et versions; créer une base de staging jetable.
-2. Migrer chaque catalogue comme espace de noms distinct, en conservant UUID locaux comme correspondances d’origine et en préservant tous les journaux, valeurs, médias et liens.
-3. Construire un rapport des rapprochements candidats par preuves structurées (marque, SKU exact, variantes, dimensions, sources), sans fusion automatique par nom ou similarité seule.
-4. Présenter les doublons, contradictions, familles/dictionnaires divergents et historiques concurrents; demander une décision explicite pour chaque rapprochement qui fusionnerait les données communes.
-5. Pour les données communes retenues, créer une identité stable et fusionner les révisions sans écraser les preuves. Pour les non résolues, importer des références distinctes; une fusion ultérieure reste contrôlée et auditée.
-6. Créer les appartenances par catalogue, puis reconstruire toutes les associations avec vérification que leurs deux extrémités sont membres du même catalogue. Ne transférer aucune association entre catalogues.
-7. Comparer les totaux, contraintes, hashes média, historiques, rapports d’orphelins et résultats de publications. Rendre le staging lisible et qualifiable avant bascule.
-8. La bascule réelle, le gel d’écritures, la stratégie de double écriture éventuelle et le retour arrière nécessitent une décision dédiée. Un journal de mapping et la conservation des originaux sont obligatoires pour retour arrière.
+**Proposition.** Séparer `Document`, `VersionDocument`, `Contenu(empreinte, taille, clé relative)` et lien article-document. Une version peut être un lien externe sans fichier. Dédupliquer les octets identiques en vérifiant taille et empreinte, garder les métadonnées et droits par version. La sélection locale précise version, ordre, audience et image de remplacement. Appliquer les restrictions communes avant génération, signaler un refus et ne pas substituer silencieusement une image non autorisée. Garder la version effectivement publiée.
 
-Les cas ambigus (SKU réutilisé, générique, fabrication interne, révision fabricant, familles incompatibles, valeur technique contradictoire) restent séparés jusqu’à arbitrage. Le retour arrière le plus sûr avant adoption est de conserver la base source intacte et de jeter entièrement le staging; après bascule, un export réversible des modifications ou une période d’archivage doit être conçue. Aucune étape ne doit modifier les catalogues réels dans le présent chantier.
+- **SQLite local** utiliserait un répertoire géré par référentiel. **PostgreSQL multiposte** utiliserait le même contrat avec un répertoire partagé administré. Un partage SMB monté par le système reste une proposition à étudier. Le choix du stockage partagé reste ouvert. Un identifiant de dépôt vérifié à l’ouverture permet de mapper des chemins de montage différents. Conserver en SQL uniquement des clés relatives dérivées par Gear42. Un cache client vérifié reste régénérable.
+- Restreindre les droits du partage par comptes ou groupes, avec transport protégé, accès minimal et séparation lecture, ajout et administration. Refuser les chemins sortants, redirections et dépôts mal identifiés. Ne pas exposer les identifiants du montage à React. **Limite à vérifier** — une autorisation SQL ne protège pas un fichier accessible directement sur le partage. Pour la V1, recommander un périmètre de confiance commun aux lecteurs du dépôt. Si des utilisateurs doivent être isolés par document, qualifier des ACL cohérentes ou revoir le mode d’accès avant ouverture multiposte.
+- Préparer les octets dans une zone temporaire du même dépôt, vérifier taille et empreinte, puis publier sans remplacement sous clé immuable. Vérifier la concurrence de deux publications identiques sur le partage réel. Enregistrer ensuite métadonnées et rattachements en transaction SQL courte. Si l’écriture SQL échoue, inventorier le contenu orphelin et le réconcilier avant toute purge explicite. La base et le partage ne forment pas une transaction distribuée.
+- Si le partage manque, conserver le brouillon, signaler l’indisponibilité et bloquer les opérations exigeant les octets, dont la sauvegarde complète. Ne pas créer de dépôt local de substitution. Qualifier depuis deux postes les droits, la coupure pendant copie, la concurrence, le remplacement, la détection d’altération et la restauration. Stockage objet et gestion avancée après V1.
 
-## Sauvegarde, restauration et portabilité
+## Initialisation, sauvegarde et portabilité
 
-- **Sauvegarde globale :** snapshot cohérent de base et médias/documents, avec version de format, révision, empreintes et manifeste. Adaptateur technique par moteur; ne pas copier un fichier actif de façon non sûre.
-- **Export autonome de catalogue :** projection transactionnelle incluant appartenances, données propres, références communes exactes et révisions/provenances utilisées, associations, définitions nécessaires, médias utilisés et manifeste. Le paquet n’inclut aucun secret de connexion ou d’API.
-- **Import/restauration dans une base existante :** prévisualiser identités, révisions, conflits et liens; conserver l’état actuel; ne jamais écraser une donnée commune validée sans décision et nouvelle révision explicite.
-- **Restauration globale :** remplacement uniquement dans un parcours explicitement autorisé et sur cible choisie; vérifier empreintes et intégrité avant ouverture. Le mécanisme de sauvegarde natif peut différer par moteur, mais archive portable et contrat Gear42 ne doivent pas en dépendre.
-- **CSV/XLSX/ODS :** échanges tabulaires avec mapping; ils ne sont ni sauvegardes transactionnelles complètes ni paquets autonomes de catalogue.
+Aucun catalogue de production n’existe d’après le responsable du projet. Les bases historiques de démonstration, test et qualification restent intactes. **Stratégie de transition validée** — créer dans une destination distincte un référentiel commun vierge et son premier catalogue, puis recréer les jeux synthétiques utiles. Autoriser une rupture maîtrisée avant V1. La migration historique n’est pas un prérequis. Le schéma commun aura dès sa première implémentation un versionnement et des migrations par moteur, avec contrôle de compatibilité, exclusivité de la mise à niveau, sauvegarde, vérification après migration et retour sur copie en cas d’échec. Ne pas affecter de numéro à ce stade.
 
-Le maintien d’une archive autonome ne contredit donc pas la base commune : le catalogue exporté embarque un instantané des dépendances communes requises, sans répéter ces données dans la base active. Les conflits de réimport sont résolus par identité et révision, jamais par remplacement silencieux. Le format, les signatures ou autres garanties d’intégrité, les extensions et compatibilités restent à spécifier.
+Si une donnée ancienne mérite reprise, travailler sur copie isolée et produire une table de correspondance (catalogue source, identifiant local, identifiant cible). Prévisualiser variantes, historiques, preuves, médias, règles et relations, conserver les divergences séparées et demander une décision humaine traçable. Aucun rapprochement irréversible sur nom, marque ou SKU seuls. Vérifier décomptes, orphelins et empreintes avant adoption. Pas d’assistant de consolidation historique prévu.
+
+| Opération                       | Contenu et résultat                                                                                                                                                                                                         |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sauvegarde native               | Procédure d’exploitation spécifique au moteur, coordonnée avec le dépôt documentaire. Le format SQLite actuel ne couvre pas PostgreSQL                                                                                      |
+| Sauvegarde portable Gear42      | État logique complet du référentiel, catalogues, dictionnaires et versions, identités, appartenances, liens, révisions, sources et décisions, médias, documents, crédits, droits et réglages métier                         |
+| Archive autonome d’un catalogue | Fermeture des dépendances du catalogue, y compris définitions, valeurs communes nécessaires, preuves et versions documentaires. Exclure les données locales des autres catalogues. Ne jamais l’ouvrir comme base de travail |
+| Transfert entre moteurs         | Export logique puis restauration contrôlée sur une cible vierge. Qualifier les deux sens et l’aller-retour complet sans perte d’identité                                                                                    |
+| Échanges tabulaires             | Projection et mises à jour sélectionnées. Aucune garantie de restauration complète                                                                                                                                          |
+
+**Protocole proposé.** Produire un instantané logique cohérent et figer la liste des versions de fichiers immuables référencées. Empêcher leur purge pendant la copie. Manifeste avec version de format indépendante du schéma, portée, identifiants, révisions, inventaire, tailles et empreintes. Vérifier chaque fichier et distinguer un lien distant d’un original géré. Si une dépendance obligatoire manque ou si sa diffusion est interdite, refuser de qualifier l’archive d’autonome. Exclure chemins de poste, caches, clés, secrets et profils de connexion.
+
+Restaurer dans une base et un dépôt isolés. Contrôler version, chemins, intégrité, références, révisions et droits avant sélection explicite de la nouvelle cible. Comparer les projections canoniques, pas les fichiers SQL. Pour réimporter un catalogue ou une ancienne version, présenter les écarts de portée commune et locale, conserver les deux historiques et interdire tout écrasement implicite. Revenir à la source conservée en cas d’échec avant bascule. Après de nouvelles écritures, une bascule inverse exige un nouveau transfert vérifié.
 
 ## Configuration et menus
 
 ### Configuration générale
 
-Une fenêtre ou page dédiée, accessible depuis le menu natif, doit être hors du catalogue courant et séparer : préférences utilisateur (langue, apparence), connexion au référentiel, réglages propres au référentiel/catalogue, configuration d’enrichissement et secrets. Le choix du moteur est distinct du catalogue actif; une connexion contient plusieurs catalogues. Le renderer reçoit des états expurgés (configuré, testé, erreur), jamais mot de passe, DSN sensible ou clé.
+Une fenêtre dédiée, accessible depuis le menu natif, doit être hors du catalogue courant et séparer : préférences utilisateur (langue, apparence), connexion au référentiel, réglages propres au référentiel/catalogue, configuration d’enrichissement et secrets. Le choix du moteur est distinct du catalogue actif; une connexion contient plusieurs catalogues. Le renderer reçoit des états expurgés (configuré, testé, erreur), jamais mot de passe, DSN sensible ou clé.
 
-Parcours proposé : choisir SQLite ou moteur implémenté; fournir paramètres; vérifier syntaxe locale; tester connectivité; distinguer connexion, authentification, autorisation, version de schéma et initialisation; confirmer explicitement toute initialisation; ne jamais migrer une cible distante à l’ouverture. Hors ligne, expliquer l’état, permettre la sélection d’une autre connexion ou la fermeture propre, sans créer une base de secours implicite.
+SQLite par défaut avec choix de l’emplacement. Pour PostgreSQL, prévoir serveur, port, base, utilisateur, authentification sécurisée et paramètres TLS avec contrôle du serveur. Saisir les secrets via un mécanisme sécurisé hors renderer. Le test de connexion distingue paramètres, accessibilité, authentification, permissions, compatibilité du schéma, initialisation et accès au dépôt documentaire.
 
-LangSearch et OpenAI sont aujourd’hui configurés dans Référentiels (modèle via préférence `userData`, clés via stockage sécurisé); la préférence de modèle est globale à l’installation et la clé n’est pas dans le renderer. Déplacer leur accès visuel dans Paramètres doit réutiliser ces services et leurs protections. Configuration multi-fournisseur, profils et éditeur de prompts sont post-V1. Aucun fournisseur, clé ou appel réel n’est ajouté dans le présent chantier.
+Séparer ouverture d’un référentiel existant, initialisation explicitement autorisée et transfert entre moteurs. Modifier la configuration ne crée ni ne migre de base. Protéger les brouillons avant un changement de référentiel. Sans connexion valide, maintenir l’accès aux paramètres, expliquer la panne et proposer reconnexion ou fermeture, sans repli silencieux. N’afficher comme utilisables que les moteurs installés et qualifiés.
+
+LangSearch et OpenAI sont aujourd’hui configurés dans Référentiels (modèle via préférence `userData`, clés via stockage sécurisé); la préférence de modèle est globale à l’installation et la clé n’est pas dans le renderer. Déplacer leur accès visuel dans Paramètres doit réutiliser ces services et leurs protections. LangSearch et OpenAI restent les fournisseurs V1, sans exclusivité structurelle. Fournisseurs distants ou locaux configurables, choix avancé des modèles, paramètres d’analyse, consultation et personnalisation des prompts sont reportés après V1. Aucun fournisseur, clé ou appel réel n’est ajouté dans le présent chantier.
 
 ### Barre de menus native
 
-État réel : menu application avec À propos/quitter, Fichier avec CSV/XLSX et autres échanges, menus natifs Édition/Vue et Fenêtre. Pas de menu dédié Catalogue, Configuration ni menu Aide complet. Cible à examiner : Application (À propos, Préférences/Paramètres, Quitter), Fichier (catalogue, article, imports/exports, sauvegarde/restauration avec sous-menus global/catalogue/sélection), Édition natif, Catalogue (sélection, propriétés, références actives, familles, nomenclature), Configuration, Fenêtre, Aide. Éviter les doublons selon les conventions macOS/Windows/Linux. Ne pas afficher annuler, restaurer ou nouvelle action tant que le service correspondant n’est pas disponible. Les menus réutilisent les mêmes commandes/services IPC que l’interface et se désactivent selon connexion, catalogue, sélection et modifications non enregistrées.
+Le menu de [main.ts](../desktop/main.ts) propose actuellement À propos et Quitter, les échanges CSV/XLSX et les menus Édition, Vue et Fenêtre. La V1 doit donner accès aux paramètres et aux commandes de création d’article et de catalogue, de sauvegarde et de restauration.
+
+Organisation recommandée en FR/EN selon les conventions de chaque système. Regrouper les créations et transferts dans Fichier avec une portée explicite (référentiel, catalogue ou sélection). Réserver Catalogue à la sélection, aux propriétés, aux références actives, aux familles et à la nomenclature. Donner un seul accès à Configuration ou Paramètres. Conserver les commandes natives d’édition et de fenêtre et prévoir l’aide. Réutiliser les mêmes actions IPC que l’interface et tenir compte de la connexion, du catalogue, de la sélection, des fenêtres modales et des brouillons.
 
 ## Formats, adaptateurs et mapping
 
-| Format                 | État observé                                           | Décision/cible                                                                                                          |
-| ---------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| CSV                    | Implémenté, import/export et parcours testé            | Maintenir l’adaptateur                                                                                                  |
-| XLSX                   | Implémenté derrière worker, limites et tests existants | Maintenir l’adaptateur                                                                                                  |
-| ODS                    | Aucun adaptateur, menu ou test trouvé                  | Retenu comme format cible, non supporté aujourd’hui; étudier bibliothèque/licence et qualifier avant d’annoncer support |
-| XLS binaire historique | Lecteur refuse les fichiers binaires/renommés          | Hors périmètre, pas de dépendance ajoutée                                                                               |
+| Format                 | État observé                                           | Décision/cible                                        |
+| ---------------------- | ------------------------------------------------------ | ----------------------------------------------------- |
+| CSV                    | Implémenté, import/export et parcours testé            | Maintenir l’adaptateur                                |
+| XLSX                   | Implémenté derrière worker, limites et tests existants | Maintenir l’adaptateur                                |
+| ODS                    | Aucun adaptateur, menu ou test trouvé                  | Obligatoire en V1, adaptateur à réaliser et qualifier |
+| XLS binaire historique | Lecteur refuse les fichiers binaires/renommés          | Hors périmètre, pas de dépendance ajoutée             |
 
 La passe de complétude CSV/XLSX doit couvrir les dimensions et motifs d’identification manquants, sans inventer des correspondances fabricant ni écraser silencieusement les vides. Elle devra se faire avec le mapping et le modèle commun conçus ensemble, pas par un second format métier provisoire. Préserver PDF, médias et archives Gear42, distincts des tableurs.
 
-Pipeline d’import proposé : adaptateur lecteur (dialecte, feuille, encodage, limites, cellules) → table canonique (texte/nombres/formules contrôlées) → mapping versionné → normalisation/unité → rapprochement d’identités → validation métier → prévisualisation des créations/modifications/affectations/conflits → action transactionnelle du service → rapport. L’écriture suit le contrôle de révision et les ports de persistance, jamais le moteur directement depuis le renderer.
+Pipeline d’import proposé : adaptateur lecteur (dialecte, feuille, encodage, limites, cellules) → table canonique (texte/nombres/formules contrôlées) → mapping versionné → normalisation/unité → rapprochement d’identités → validation métier → prévisualisation des créations/modifications/affectations/conflits → action transactionnelle du service → rapport. Avant confirmation, signaler les catalogues affectés, les conflits et les conversions. Revérifier les révisions en transaction et produire un rapport par ligne, y compris les rejets et l’annulation du lot. À l’export, partir d’une projection autorisée, appliquer le mapping puis l’adaptateur choisi.
 
-Le mapping doit ignorer une colonne explicitement, détecter les colonnes ambiguës, préserver identifiants texte et zéros initiaux, signaler conversions, distinguer absent/vide/effacement/0/faux/non applicable, permettre des conversions unitaires explicites et ne jamais intégrer stock/disponibilité. Les profils peuvent être réutilisés entre formats s’ils produisent la même représentation intermédiaire; leurs versions de mapping et prévisualisations doivent rester traçables. XLSX/ODS : feuille, types/cellules, valeurs calculées et refus de macro/liens exécutables; CSV : séparateur, BOM, encodage, guillemets et multilignes. Aucun contenu externe ne doit être exécuté.
+Le mapping doit ignorer une colonne explicitement, détecter les colonnes ambiguës, préserver identifiants texte et zéros initiaux, signaler conversions, distinguer absent/vide/effacement/0/faux/non applicable, permettre des conversions unitaires explicites et ne jamais intégrer stock/disponibilité. Les profils peuvent être réutilisés entre formats s’ils produisent la même représentation intermédiaire; leurs versions de mapping et prévisualisations doivent rester traçables. XLSX/ODS : feuille, types/cellules, valeurs calculées et refus de macro/liens exécutables; CSV avec séparateur, BOM, encodage, guillemets et multilignes. Traiter les décimales selon le format explicite, sans évaluer les formules ni charger un lien externe. Aucun contenu externe ne doit être exécuté.
 
 ## Enrichissement, publication et API
 
-Les propositions de poids et dimensions ciblent les champs intrinsèques communs, gardent unité, source, extrait et révision et attendent une décision humaine. Le pipeline ne crée pas de propriété dynamique en doublon. Le contrôle final doit comparer la révision commune courante avant application. Le cache est indexé par identité technique et révision, avec portée de catalogue si le contexte influence la recherche ou l’applicabilité. Les publications capturent la révision technique et les choix locaux d’audience/médias afin que les documents restent explicables après une correction.
+Préserver le dossier documentaire commun aux recherches Web officielles ou élargies, aux fichiers et aux extraits manuels. La lecture PDF/TXT/CSV/TSV et l’extraction déterministe restent locales. Seule l’analyse demandée transmet les extraits sélectionnés au modèle avec le contexte nécessaire. Un PDF seul ne nécessite aucune recherche Web. Conserver les limites du [protocole](protocole-recette.md), la provenance et la validation humaine des contradictions et conversions. Les propositions physiques alimentent les champs intrinsèques. Seul l’enregistrement explicite applique les décisions.
 
-L’API V2/V3 pourra exposer identifiants, catalogues/références, propriétés et unités versionnées, révisions, provenance et associations pertinentes. Gear42 reste autorité des données techniques validées; les imports d’écritures tierces doivent créer propositions ou opérations contrôlées. Pas d’API, serveur ou connecteur implémenté ici.
+Pour la cible, inclure dans la clé de cache identité et révision communes, contexte local lorsqu’il intervient, versions du dictionnaire et des règles, cibles, modèle et empreintes des extraits retenus. Revérifier les versions au retour et à l’écriture. Une découverte acceptée alimente le dictionnaire commun, son applicabilité reste locale. La publication doit mémoriser les versions communes et locales, la langue, l’audience, les droits et crédits utilisés. Une réédition vérifie à nouveau les droits en vigueur.
 
-## Isolation et qualification des données
+L’API V2/V3 pourra exposer identifiants, catalogues, références, propriétés et unités versionnées, révisions, provenance et associations autorisées. Prévoir contrats versionnés, autorisations, changements différentiels et archivages. Gear42 reste source des données techniques validées. Aucun écrasement silencieux par un consommateur, aucune obligation de synchronisation bidirectionnelle.
 
-Avant toute qualification de bundle/macOS ou migration, un profil explicitement isolé doit rediriger et vérifier userData, sessionData, catalogues, base, médias, cache, préférences, logs et paramètres de connexion. Il doit refuser tout chemin de production, utiliser comptes fictifs, fournisseurs simulés, aucun secret réel et afficher l’environnement actif. Une vérification doit contrôler les chemins résolus avant une écriture et confirmer par inspection qu’aucun artefact n’est apparu dans l’environnement productif. `HOME` temporaire seul est insuffisant, conformément au constat du parcours macOS local. Ce chantier est un prérequis, séparé du jalon fonctionnel et de la refonte.
+## Points à valider avant les étapes concernées
 
-## Critères de qualification futurs
+1. **Accès multiposte.** Fixer les rôles d’administration, d’édition commune et de publication, ainsi que le périmètre de confiance documentaire. Tester les droits effectifs sur un partage administré avant de promettre ce mode de déploiement.
+2. **Identité des variantes.** Pour les futurs rapprochements, distinguer variante technique et simple révision de documentation. Par défaut, conserver des identités séparées en cas d’incertitude et demander un rapprochement explicite.
+3. **Transport et reprise.** Spécifier le conteneur portable, sa compatibilité, les exigences d’authenticité au-delà des contrôles d’intégrité et le traitement des preuves dont la diffusion est restreinte. Refuser une restauration incomplète présentée comme complète.
 
-- Tests de contrat identiques par adaptateur : intégrité, transactions, révisions optimistes, annulation, erreurs, pagination, contraintes multi-catalogues, migration et concurrence.
-- Deux catalogues partagent une référence technique; une correction validée apparaît partout; leurs codes, familles, publications et associations restent distincts.
-- Association refusée si l’autre appartenance est absente, inactive ou dans un catalogue différent, y compris via appels de service concurrents.
-- Export autonome, import à l’identique, restauration globale, conflits de révision, hash médias et retour arrière qualifiés sur copies isolées.
-- Qualification des nouveaux drivers et packaging Electron sur chaque OS/architecture annoncés; aucun support déclaré sur simple compilation.
-- Tests de bout en bout pour CSV/XLSX/ODS, profils de mapping, champs physiques, exemptions SKU, propriétés, valeurs vides et sources.
-- Recette performance avec jeux synthétiques définis et mesures reproductibles avant seuils d’acceptation.
-
-## Arbitrages à planifier
-
-1. Identité technique : modèle, variante, SKU réutilisé, révision fabricant, générique et fabrication interne.
-2. Vocabulaire technique partagé, unités, familles, nomenclature et applicabilité face aux taxonomies locales.
-3. Portée exacte des désignations, historiques, médias/documents, compatibilités, valeur indicative, origine/douane et décision de validation.
-4. Sens métier d’inactif, visibilité, retrait, associations suspendues/réactivées et références communes sans appartenance.
-5. Authentification/autorisation pour moteurs distants, chiffrement/TLS, comptes, rôles, connexions concurrentes et fonctionnement sans connexion.
-6. Architecture de ports asynchrones, solution de requêtes éventuelle et premier moteur distant à prototyper.
-7. Format d’archive autonome, signature/integrité, règles d’import, compatibilité et restauration d’une ancienne révision.
-8. Ordre des moteurs envisagés avant V1 et critères concrets de support.
-9. Périmètre exact de menus, propriétés du catalogue et configuration par plateforme.
+Le choix du pilote PostgreSQL et les seuils de performance dépendent d’essais sur les plateformes visées. Ces questions ne bloquent pas la préparation du [chantier SQLite](chantier-persistance-sqlite.md). Le [plan de qualification](protocole-recette.md) distingue les preuves disponibles et les scénarios futurs.

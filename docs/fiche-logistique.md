@@ -15,16 +15,20 @@ La [navigation générale](navigation-logistique.md) est validée. La demande aj
 7. **Lecture et édition.** Afficher un rappel d’identité compact et les indicateurs du profil retenu. Reprendre les groupes repliables de Technique. Ouvrir par défaut les caractéristiques physiques et le calcul simple en consultation si renseignés. En édition, déplier aussi les groupes obligatoires incomplets. Masquer les sections vides en consultation sans masquer les alertes. Garder calcul avancé et historique accessibles. Éviter les tableaux larges en empilant les champs sur fenêtre étroite.
 8. **Réutilisation.** Dans le calculateur, retrouver les articles par code, désignation, marque et SKU. Distinguer le net de la demande du brut des colis et les cotes propres de celles du transport conditionné. Conserver origine et classement par ligne et révision, y compris si plusieurs origines imposent de scinder une quantité. Ne pas donner automatiquement au contenu le code douanier du contenant. Historiser les changements et proposer le retour à « À vérifier » pour une modification significative de l’origine ou du classement.
 
+## Portée V1
+
+Pays de marque, fabrications déclarées multiples et origines douanières documentées sont distincts. Les preuves et le SH sont communs, les compléments NC et TARIC sont territoriaux. La validation humaine reste requise. Chaque appartenance dispose d’une seule valeur de référence facultative dans **Origine et douane**, avec montant exact, devise ISO 4217 initialisée depuis le catalogue, nature, date, source facultative, historique et visibilité. Ne pas convertir à un changement de devise ni additionner des devises différentes. Voir [le modèle V1](architecture-referentiel-commun.md#origine-conformité-et-valeur).
+
 ## Ordre des rubriques de la modale
 
 - Rappel d’identité, accès à Identification et indicateurs de complétude par usage.
 - Synthèse du profil actif avec L × H × P, poids net ou tare et volume.
-- Caractéristiques physiques, profils d’utilisation et de transport.
+- Rappel des mesures saisies dans Technique, avec dimensions en utilisation uniquement si différentes.
 - Intérieur et compartiments pour les conditionnements.
 - Conditionnements et chargements avec étoile du principal, sens inverse pour une caisse.
 - Poids et volumes de transport avec détail du brut retenu.
 - Calculateur simple avec quantité, comparaison, minimum et maximum par critère, lien vers le calculateur avancé.
-- Origine et douane avec source, vérification et historique.
+- Origine et douane avec valeur, devise, source, vérification et historique.
 
 ## Contrôles de maquette à prévoir
 

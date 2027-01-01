@@ -14,7 +14,7 @@ Une référence n’est pas un exemplaire physique et ne porte aucune quantité 
 
 - Catalogues SQLite locaux, fiches d’articles, familles, marques, dictionnaires techniques et historique des modifications.
 - Recherche, filtres, références et SKU, traductions françaises et anglaises, présentations et images avec provenance.
-- Import et export CSV/XLSX, sauvegarde et restauration contrôlées. ODS est retenu comme format cible, mais pas encore pris en charge; XLS binaire est exclu.
+- Import et export CSV/XLSX, sauvegarde et restauration contrôlées. ODS est requis pour la V1, mais pas encore pris en charge; XLS binaire est exclu.
 - Vérification de compatibilité, ensembles, besoins, calculs logistiques et génération de fiches PDF.
 - Enrichissement assisté optionnel avec revue humaine. Les fournisseurs externes ne sont sollicités qu’à la demande de l’utilisateur, avec ses propres identifiants.
 
@@ -66,6 +66,8 @@ La recette finale du modèle article a été validée par le mainteneur (18/18).
 ## Objectifs et feuille de route
 
 Gear42 vise à structurer des références techniques, leurs preuves, relations et présentations, puis à produire des documents utiles à la préparation de matériel. Les décisions de portée, travaux terminés et suites envisagées figurent dans [ROADMAP.md](ROADMAP.md). La version actuelle utilise le schéma SQLite 16. L’architecture cible et ses limites sont détaillées dans [le dossier du référentiel commun](docs/architecture-referentiel-commun.md). SQLite est le seul moteur implémenté et qualifié aujourd’hui.
+
+La [trajectoire V1](ROADMAP.md#trajectoire-v1) prévoit SQLite local par défaut et PostgreSQL comme premier moteur serveur, avec gestion des documents partagés, sauvegardes portables et transferts dans les deux sens. Le jalon **0.11.0 reste ouvert**. Son périmètre validé se limite à [l’abstraction de la persistance et à la qualification des contrats SQLite](docs/chantier-persistance-sqlite.md), à schéma 16 inchangé. Le référentiel commun est prévu au jalon suivant.
 
 ### Développement assisté par intelligence artificielle
 

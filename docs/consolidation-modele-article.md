@@ -1,6 +1,6 @@
 # Consolidation du modèle article et référentiel partagé
 
-État au 1er janvier 2027 · étude préalable à la poursuite de 0.11.0
+Étude initiale du 1er janvier 2027. La comparaison A à D est conservée pour retracer le choix. Pour les décisions V1, utiliser le [modèle consolidé](architecture-referentiel-commun.md) et [l’audit du code](audit-persistance.md).
 
 ## État constaté
 
@@ -12,9 +12,9 @@ La quantité n’est pas une colonne intrinsèque de `article`. Les quantités p
 
 Le poids net et les dimensions sont déjà des mesures physiques séparées des propriétés dynamiques. L’interface les saisissait toutefois dans Logistique, ce qui contredisait leur nature intrinsèque et créait une frontière de saisie peu claire. Les dimensions sont stockées en mm; la présentation des conditionnements peut les afficher en cm sans conversion de stockage. La nature Matériel est déjà la valeur par défaut de création.
 
-Le classement dans une famille est stocké comme un identifiant de famille, sans contrainte de feuille dans le modèle; l’héritage remonte les ancêtres. Les familles secondaires ne participent pas à cet héritage. Une famille intermédiaire est donc un classement valide en principe, mais il faut qualifier les filtres de descendants et l’ergonomie de sélection sur le parcours UI.
+Le classement dans une famille est stocké comme un identifiant de famille, sans contrainte de feuille dans le modèle. L’héritage remonte les ancêtres. Les familles secondaires ne participent pas à cet héritage. Une famille intermédiaire est donc un classement valide en principe, mais il faut qualifier les filtres de descendants et l’ergonomie de sélection sur le parcours UI.
 
-L’impédance est un identifiant de propriété stable dans le dictionnaire, avec valeurs et provenance dans les structures existantes. L’évaluation autorise une valeur existante même en l’absence de règle familiale, ce qui conserve des données historiques; en l’absence de règle, elle n’est pas déclarée applicable. Le groupe de présentation et l’applicabilité sont deux axes distincts dans l’implémentation. Le dictionnaire d’un catalogue neuf ne contient que trois propriétés (impédance, poids net intrinsèque, SPL maximal); le poids n’est pas dupliqué dans le dictionnaire. Le groupe Électricité ne contient ici que l’impédance, et le SPL maximal n’a pas de groupe. Cet échantillon ne permet pas de conclure à une autre erreur de classement dans les catalogues du mainteneur.
+L’impédance est un identifiant de propriété stable dans le dictionnaire, avec valeurs et provenance dans les structures existantes. L’évaluation autorise une valeur existante même en l’absence de règle familiale, ce qui conserve des données historiques; en l’absence de règle, elle n’est pas déclarée applicable. Le groupe de présentation et l’applicabilité sont deux axes distincts dans l’implémentation. Le poids net reste une mesure intrinsèque distincte des propriétés dynamiques. Le groupe Électricité ne contient ici que l’impédance, et le SPL maximal n’a pas de groupe. Cet échantillon ne permet pas de conclure à une autre erreur de classement dans les catalogues du mainteneur.
 
 ## Corrections appliquées dans ce chantier
 
@@ -23,7 +23,7 @@ L’impédance est un identifiant de propriété stable dans le dictionnaire, av
 - Le formulaire des caractéristiques physiques est dans Technique; Logistique réutilise le poids net et les dimensions en lecture seule et conserve l’édition des dimensions intérieures/utiles propres au conditionnement. Les dimensions des conditionnements restent stockées en mm et s’affichent en cm.
 - Le README, les consignes persistantes et les documents de conception explicitent l’absence de quantité intrinsèque, l’exclusion permanente stock/parc et l’orientation d’interopérabilité.
 
-Ces changements n’exigent pas de migration SQLite. Les données existantes, valeurs nulles, historiques, identifiants de propriétés, sources et révisions sont conservés. L’impédance reste une propriété du dictionnaire avec mécanisme d’applicabilité par héritage; les propriétés sans règle applicable ne sont pas déclarées communes par défaut. Une règle de famille intermédiaire s’hérite par ses descendants. La revue des familles audio réelles du mainteneur et le paramétrage explicite des familles pertinentes restent une recette métier, car les noms et arborescences d’un catalogue ne sont pas disponibles ici. Aucun automatisme ne requalifie toutes les familles électriques ou audio.
+Ces changements de présentation et de validation sont indépendants de la migration d’applicabilité 15→16. Les données existantes, valeurs nulles, historiques, identifiants de propriétés, sources et révisions sont conservés. L’impédance reste une propriété du dictionnaire avec mécanisme d’applicabilité par héritage; les propriétés sans règle applicable ne sont pas déclarées communes par défaut. Une règle de famille intermédiaire s’hérite par ses descendants. La revue des familles audio réelles du mainteneur et le paramétrage explicite des familles pertinentes restent une recette métier, car les noms et arborescences d’un catalogue ne sont pas disponibles ici. Aucun automatisme ne requalifie toutes les familles électriques ou audio.
 
 ## Quantités : sémantique observée
 
@@ -37,13 +37,9 @@ Ces changements n’exigent pas de migration SQLite. Les données existantes, va
 
 Les champs `quantity` des schémas relationnels plus anciens et les alias d’échange ne sont pas supprimés au titre de cette étude. Leur sémantique varie selon table et format; toute évolution future doit établir une correspondance exacte et préserver les historiques. Une valeur dont la destination n’est pas certaine doit rester intacte.
 
-## Répartition conceptuelle à étudier
+## Répartition retenue pour la V1
 
-**Données candidates communes :** identité stable (distincte du SKU seul), nature, identité fabricant, SKU fabricant avec validité/historique, désignation fabricant, poids/dimensions, réponses techniques et leurs unités, preuves/sources, révisions validées. Une désignation de catalogue pourrait être une surcharge contextuelle, mais le besoin et les règles de résolution restent à arbitrer.
-
-**Données candidates propres au catalogue :** code article interne et ses alias, appartenance et classement (famille principale et secondaires), règles d’applicabilité si les taxonomies divergent, relations et capacités de conditionnement, compositions/besoins, compatibilités contextuelles, paramètres et profils de publication.
-
-**Portée à décider :** les médias et documents peuvent décrire le fabricant (communs) ou être des ressources éditoriales d’un catalogue; les compatibilités peuvent être des assertions fabricant sourcées ou des décisions contextuelles; les valeurs indicatives et douanes sont potentiellement liées à une origine, un contexte et une date; les nomenclatures peuvent être universelles ou locales. Aucune de ces catégories ne doit être déplacée en bloc sans étude de ses usages et publications.
+Article, dictionnaire, valeurs et preuves techniques, médias et documentation sont communs. Chaque catalogue conserve sa taxonomie, ses règles et ses relations. L’appartenance porte code, personnalisations, classement, activation, visibilité et valeur de référence. Voir la [matrice de portée](architecture-referentiel-commun.md#répartition-des-données).
 
 ## Applicabilité de l’impédance — correction du schéma 16
 
@@ -113,63 +109,17 @@ Le coût est celui de la migration de A, plus la définition et qualification d�
 | Performances                 | DB plus large, requêtes directes      | Cache et multi-fichiers                 | Bon hors-ligne, coût sync               | DB plus large, export asynchrone/snapshot     |
 | API ERP                      | Source canonique directe              | Source directe séparée                  | Nécessite publication/sync              | Source canonique directe, format API distinct |
 
-## Modèle conceptuel proposé (non implémenté)
+## Décision après comparaison
 
-```mermaid
-erDiagram
-    TECHNICAL_REFERENCE ||--o{ CATALOG_MEMBERSHIP : appears_as
-    CATALOG ||--o{ CATALOG_MEMBERSHIP : contains
-    CATALOG ||--o{ FAMILY : classifies
-    FAMILY o|--o{ FAMILY : parent_of
-    CATALOG_MEMBERSHIP }o--|| FAMILY : primary_classification
-    CATALOG_MEMBERSHIP }o--o{ FAMILY : secondary_classification
-    TECHNICAL_REFERENCE ||--o{ TECHNICAL_VALUE : has
-    TECHNICAL_PROPERTY ||--o{ TECHNICAL_VALUE : defines
-    TECHNICAL_PROPERTY ||--o{ APPLICABILITY_RULE : scopes
-    FAMILY o|--o{ APPLICABILITY_RULE : constrains
-    CATALOG_MEMBERSHIP o|--o{ APPLICABILITY_RULE : overrides
-    TECHNICAL_VALUE ||--o{ PROVENANCE : supported_by
-    TECHNICAL_REFERENCE ||--o{ TECHNICAL_REVISION : revises
-    TECHNICAL_REVISION ||--o{ TECHNICAL_VALUE : records
-    CATALOG_MEMBERSHIP ||--o{ CONTEXT_RELATION : owns
-    TECHNICAL_REFERENCE ||--o{ MEDIA_DOCUMENT : documents
-    CATALOG_MEMBERSHIP ||--o{ MEDIA_DOCUMENT : presents
-    TECHNICAL_REFERENCE ||--o{ EXTERNAL_IDENTIFIER : maps
-    CATALOG_MEMBERSHIP ||--o{ EXTERNAL_IDENTIFIER : maps
-    CONTEXT_RELATION }o--|| TECHNICAL_REFERENCE : relates_to
-    CONTEXT_RELATION }o--o| TECHNICAL_REFERENCE : packaging_reference
-```
+Le mainteneur a validé le principe A avec une base commune à tous les catalogues du référentiel, en local avec SQLite ou sur serveur avec PostgreSQL pour la V1. La séparation des formats décrite en D complète ce choix. Le modèle conceptuel initial est remplacé par le [diagramme et les invariants V1](architecture-referentiel-commun.md#modèle-conceptuel). Un article peut rester sans affectation et une appartenance incomplète peut attendre son classement principal.
 
-Précisions de lecture : `CATALOG_MEMBERSHIP` porte code interne, statut d’usage, familles principale/secondaires, surcharge éventuelle de désignation et décisions locales. `TECHNICAL_REFERENCE` porte une identité immuable et des données fabricant, nature, caractéristiques physiques, valeurs techniques et historique. Les valeurs sont révisionnées et sourcées; une correction ne modifie pas en place une preuve historique. `CONTEXT_RELATION` porte les associations, capacités de conditionnement, compositions et quantités de simulation en contexte. `MEDIA_DOCUMENT` a une portée explicite commune ou catalogue. `EXTERNAL_IDENTIFIER` est scindé par espace de noms et portée, sans identifier une référence par simple libellé.
-
-Le diagramme est une proposition de vocabulaire, pas un schéma relationnel validé. En particulier, la dernière relation `TECHNICAL_REFERENCE`–`TECHNICAL_PROPERTY` peut être matérialisée par des valeurs versionnées plutôt que par une relation dédiée; elle n’implique aucune table technique définitivement décidée.
-
-## Décision architecturale postérieure à cette étude
-
-Le mainteneur a depuis validé l’architecture **A : une base commune contenant les références techniques et plusieurs catalogues logiquement distincts**. La recommandation antérieure en faveur de D n’est donc plus l’option cible. La séparation entre persistance, sauvegarde globale et export autonome reste pertinente comme exigence de portabilité, sans réintroduire des bases de travail distinctes par catalogue.
-
-Cette validation fixe le principe de stockage commun, mais ne valide ni un schéma physique, ni une couche d’accès, ni un moteur autre que SQLite, ni la migration. Les champs à portée commune ou contextuelle, la stratégie d’identité et les règles de migration restent à arbitrer. L’étude détaillée actualisée est dans [l’architecture cible du référentiel commun](architecture-referentiel-commun.md).
-
-## Recommandation initiale et arbitrages
-
-Au moment de la rédaction initiale, je recommandais d’étudier D, donc une base commune transactionnelle et un format autonome distinct. Le mainteneur a ensuite validé A. La portabilité doit être traitée par des formats distincts de la base commune, comme exposé dans le document lié ci-dessus. C reste la meilleure option pour travailler hors ligne entre installations sans référentiel commun disponible, mais ses copies et conflits ne répondent pas à la propagation commune directe. B conserve les fichiers par catalogue au prix d’une frontière transactionnelle fragile.
-
-Cette recommandation ne constitue pas un arbitrage validé. Avant toute réalisation, il faut décider :
-
-1. La granularité de l’identité (modèle, variante commercialisée, révision fabricant) et la gestion des références sans SKU.
-2. Si une même référence commune peut être membre de catalogues aux appellations fabricant ou natures différentes, et la portée du code interne.
-3. Le vocabulaire/les identifiants communs qui pilotent l’applicabilité malgré des familles différentes, et la portée des dictionnaires, unités et règles de validation.
-4. Qui valide et publie une révision commune, comment une correction concurrente est arbitrée, et comment l’historique est conservé.
-5. La portée de désignation, médias, documents, compatibilités documentées, valeurs indicatives, origine et douane; ces champs peuvent nécessiter une portée commune et une portée locale distinctes.
-6. Si un export de catalogue embarque toutes ses révisions communes et leurs preuves/médias (recommandé pour autonomie) ou autorise des dépendances externes.
-7. La politique de retrait d’une appartenance, d’archivage commun et de suppression définitive lorsqu’une appartenance ou relation existe.
-8. Les garanties d’intégrité et d’authenticité des paquets importés, les conflits de réimport et la compatibilité des versions d’archive.
+L’évaluation du coût de migration ci-dessus supposait une reprise des anciennes bases. En l’absence de catalogue de production, initialiser un référentiel vierge et préserver les anciennes bases. Le transfert portable entre moteurs du nouveau modèle reste exigé en V1.
 
 ## Qualification et limites restantes
 
 Le test de taxonomie est automatisé sur un catalogue jetable et fournisseurs simulés. Il vérifie héritage, exception, absence d’applicabilité pour Audio parent/consoles/éclairage/structures/conditionnements, conservation de l’impédance, du texte d’entrée et de la provenance. Aucune taxonomie n’est appliquée aux catalogues réels.
 
-Depuis l’addendum de recette, l’extraction individuelle reconnaît les libellés de poids net et de dimensions dans les résultats découverts. Les propositions physiques sont présentées dans leur propre carte, avec valeur actuelle, extrait et source; elles alimentent les champs physiques du brouillon et une décision reliée à la révision enregistrée. Les dimensions composites sont converties seulement lorsque l’ordre L × H × P / W × H × D est explicite. Les représentations métriques et impériales sont comparées avec une tolérance d’arrondi; un désaccord bloque l’acceptation directe et exige une correction motivée ou le refus/report. Les formes sans ordre/unité déterminé restent signalées comme non résolues. Le cache d’extraction a été versionné pour ne pas rejouer les anciennes propositions sous forme dynamique. Ces corrections sont qualifiées par fixtures et un parcours Electron simulé, mais restent soumises à la nouvelle recette manuelle.
+Depuis l’addendum de recette, l’extraction individuelle reconnaît les libellés de poids net et de dimensions dans les résultats découverts. Les propositions physiques sont présentées dans leur propre carte, avec valeur actuelle, extrait et source; elles alimentent les champs physiques du brouillon et une décision reliée à la révision enregistrée. Les dimensions composites sont converties seulement lorsque l’ordre L × H × P / W × H × D est explicite. Les représentations métriques et impériales sont comparées avec une tolérance d’arrondi; un désaccord bloque l’acceptation directe et exige une correction motivée ou le refus/report. Les formes sans ordre/unité déterminé restent signalées comme non résolues. Le cache d’extraction a été versionné pour ne pas rejouer les anciennes propositions sous forme dynamique. Les fixtures et le parcours Electron simulé sont complétés par la [recette finale du mainteneur](recette-modele-article.md).
 
 Les imports CSV/XLSX ont des colonnes fixes pour `net_kg` et `impedance_ohm`, mais n’échangent pas les trois dimensions physiques; leurs formats restent inchangés dans ce chantier. Les fiches PDF FR/EN rendent les caractéristiques dynamiques et le poids net; les dimensions sont dans la section technique, en mm (cm pour un conditionnement). L’adaptateur ODS et le mapping commun restent planifiés.
 
