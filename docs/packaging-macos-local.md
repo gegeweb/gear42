@@ -32,8 +32,11 @@ du bundle. Le packaging vise Electron 45.8.3 ARM64.
 
 ## Génération
 
-Pré requis : macOS ARM64, Node 24, npm 11, dépendances du lockfile installées
-et l’outil système `/usr/bin/sips`.
+Pré requis : macOS ARM64, Node.js 24.24.0 et npm 11.6.2 sélectionnés par fnm
+via `.node-version`, dépendances du lockfile installées et l’outil système
+`/usr/bin/sips`. Le bundle est produit depuis Electron 45.8.3 et embarque son
+propre runtime : ni fnm, ni le Node.js du poste, ni npm ne sont nécessaires à
+son exécution.
 
 ```sh
 npm run package:macos
@@ -135,6 +138,68 @@ séparément n’est nécessaire à l’exécution. Les politiques locales de ma
 peuvent afficher un avertissement, puisque le bundle n’est pas signé par Gear42;
 ne pas contourner ces contrôles. Utiliser uniquement un catalogue de test
 distinct pour la première recette.
+
+## Requalification avec fnm · 1 janvier 2027
+
+Depuis Codex, fnm fournit Node.js 24.24.0, npm 11.6.2 et npx 11.6.2. Le PATH
+utilisé pour `npm ci`, les tests, le build et le packaging excluait `.tools`.
+`npm ci --foreground-scripts` a installé les dépendances du lockfile. Les 149
+tests métier, les onze parcours Electron hors sandbox et la compilation de
+production ont réussi. `npm run package:macos` a régénéré le bundle ARM64 de
+343 MiB avec Electron 45.8.3; le build conserve l’avertissement Vite sur le
+chunk renderer supérieur à 500 kB. Packager affiche aussi un avertissement
+non bloquant sur l’extension `.icns` et a créé le bundle attendu.
+
+Le bundle charge le renderer depuis `app.asar`; ses exécutables Mach-O
+inspectés sont ARM64. Aucun chemin fnm, Node.js externe ou `.tools` n’a été
+trouvé dans l’archive. Le lancement direct a réussi avec un PATH système qui
+ne contenait ni fnm, ni Node.js, ni npm.
+
+Limite de cette recette : sur macOS, définir `HOME` à un dossier temporaire
+n’a pas redirigé `app.getPath("appData")`. Le catalogue de démonstration de
+test créé pendant le lancement se trouve donc dans le stockage appData réel,
+sous `Gear42/Packaged/catalogs/`, distinct du stockage DevelopmentRuntime et
+des catalogues de développement. Sa base répond `ok` à `PRAGMA integrity_check`
+et indique le schéma 15. La fermeture et la réouverture n’ont pas été
+qualifiées dans un profil réellement isolé; cette recette ne prétend donc pas
+valider la persistance après redémarrage ni l’absence de changement aux
+préférences packagées du mainteneur. Le bundle qualifié avant la régénération
+a été conservé hors dépôt sous `/private/tmp/Gear42-v0.10.0-before-fnm.app`.
+
+### Installation initiale du runtime Electron
+
+Le paquet npm `electron@45.8.3` ne déclare pas de script lifecycle
+d’installation. `npm ci` installe donc le module mais peut laisser absents
+`path.txt` et la distribution Electron. La première résolution du module par
+Node.js déclenche le téléchargement et écrit ces fichiers; la CI de
+qualification exécute déjà ce précontrôle après `npm ci`. Pour une installation
+locale propre, exécuter `node -e "require('electron')"` avant les commandes qui
+lisent directement `node_modules/electron/path.txt`, notamment `npm start` et
+les parcours Electron. Le téléchargement doit être accessible ou disponible
+dans le cache Electron.
+
+### Avis de sécurité de la chaîne de packaging
+
+L’audit npm du 1 janvier 2027 signale quatre nœuds de dépendances modérés,
+tous réservés au développement et au packaging : `@electron/packager@20.3.1`
+(dépendance directe), `@electron/asar@4.3.4`, `@electron/universal@3.0.6` et
+`glob@14.0.9` (dépendances transitives). Les avis sont
+[GHSA-ph72-6qx5-m2gq](https://github.com/advisories/GHSA-ph72-6qx5-m2gq) et
+[GHSA-w4g8-mp59-hhc3](https://github.com/advisories/GHSA-w4g8-mp59-hhc3). Ils
+concernent l’énumération de fichiers avec des motifs glob et des noms de
+répertoires particuliers; ils ne décrivent ni exécution de code ni traversal
+de chemins. L’exposition concerne le parcours de fichiers pendant le
+packaging, notamment si l’arbre fourni contient des entrées contrôlées par un
+tiers.
+
+Ces quatre paquets sont absents de l’archive inspectée dans `Gear42.app`; ils
+ne sont pas des dépendances d’exécution du bundle. npm ne
+propose comme correction directe de Packager que la version 18.4.4, une
+rétrogradation majeure. Le `glob` 15 corrigé dépasse la plage déclarée par
+`@electron/asar@4.3.4`. Packager 20.3.1 et Electron 45.8.3 sont conservés; aucun
+override n’est ajouté. Suivre une version amont d’Asar/Packager qui accepte
+une version corrigée de `glob`, puis réévaluer l’audit et qualifier le
+packaging avant toute mise à jour.
 
 ## Choix d’outils
 

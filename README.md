@@ -26,14 +26,18 @@ Ces résultats qualifient les versions, architectures, runners et parcours effec
 
 ## Lancer depuis les sources
 
-Pré requis : Node.js 24 et npm 11. Depuis une copie du dépôt, avec accès au registre npm :
+Pré requis : Node.js 24.24.0 et npm 11.6.2. Le fichier `.node-version`
+sélectionne Node.js avec fnm dans Zsh; `package.json` épingle aussi les
+versions exactes de Node.js et npm. Depuis une copie du dépôt, avec accès au
+registre npm :
 
 ```sh
 npm ci
+node -e "require('electron')"
 npm start
 ```
 
-`npm start` compile puis lance Electron depuis la copie du dépôt. Les catalogues sont conservés dans le répertoire `userData` d’Electron. Créez un catalogue de démonstration pour essayer l’application; n’utilisez pas de données réelles dans les tests ou rapports publics.
+Après une installation propre, la résolution initiale du module Electron télécharge sa distribution si elle manque. `npm ci` installe le paquet npm, mais ce paquet ne déclare pas de script lifecycle pour télécharger le binaire. `npm start` compile puis lance Electron depuis la copie du dépôt. Les catalogues sont conservés dans le répertoire `userData` d’Electron. Créez un catalogue de démonstration pour essayer l’application; n’utilisez pas de données réelles dans les tests ou rapports publics.
 
 Sur macOS ARM64, `npm run package:macos` compile et produit un bundle local
 `release/local/Gear42-darwin-arm64/Gear42.app` non signé par Gear42. Il se

@@ -104,7 +104,8 @@ L'exécution autonome ne doit s'arrêter que dans les situations suivantes :
 - Ce comportement a été identifié lors de la qualification 0.10.0. Il ne constitue pas, à lui seul, une régression de Gear42.
 - Lorsque les symptômes correspondent à ce problème connu, exécuter les tests Electron concernés hors sandbox avec une demande d’élévation justifiée, en utilisant les règles d’approbation persistantes et le mécanisme auto_review configuré.
 - Si une règle persistante couvre déjà la commande, l’utiliser directement.
-- Conserver l’environnement Node.js local et le mécanisme DevelopmentRuntime.
+- Utiliser l’environnement Node.js mutualisé via fnm, sélectionné par `.node-version` (Node.js 24.24.0, npm/npx 11.6.2); ne pas réintroduire d’installation Node.js locale dans `.tools`.
+- Préserver le mécanisme DevelopmentRuntime, qui copie la distribution Electron du projet dans le stockage utilisateur pour `npm start`.
 - Ne pas multiplier les tentatives dans le sandbox lorsque cette limitation est identifiée.
 - Ne pas modifier le runtime Electron, désactiver les protections macOS, affaiblir les tests ou modifier la configuration de sécurité pour contourner cette limitation.
 - Si l’exécution hors sandbox échoue également, procéder à un véritable diagnostic de régression.
