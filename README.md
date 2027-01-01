@@ -8,11 +8,13 @@ Le référentiel libre du matériel technique · Gérald Niel · GeGeWeb.42
 
 Gear42 est un logiciel libre de gestion de catalogues de références techniques pour les métiers du spectacle, y compris le backline. Le projet est indépendant et en développement actif. La version applicative du dépôt est **0.10.0**; ce numéro ne désigne pas un paquet prêt à installer sur un poste utilisateur.
 
+Une référence n’est pas un exemplaire physique et ne porte aucune quantité intrinsèque. Gear42 ne gère ni stock ni parc. Les capacités de conditionnement, compositions et simulations logistiques restent des données contextuelles. L’enrichissement assisté et les documents techniques sont au cœur du produit. Le mainteneur a validé comme cible un référentiel commun contenant plusieurs catalogues; cette architecture n’est pas encore implémentée et les catalogues actuels restent autonomes. L’interopérabilité ERP reste une orientation future.
+
 ## Fonctionnalités disponibles
 
 - Catalogues SQLite locaux, fiches d’articles, familles, marques, dictionnaires techniques et historique des modifications.
 - Recherche, filtres, références et SKU, traductions françaises et anglaises, présentations et images avec provenance.
-- Import et export CSV/XLSX, sauvegarde et restauration contrôlées.
+- Import et export CSV/XLSX, sauvegarde et restauration contrôlées. ODS est retenu comme format cible, mais pas encore pris en charge; XLS binaire est exclu.
 - Vérification de compatibilité, ensembles, besoins, calculs logistiques et génération de fiches PDF.
 - Enrichissement assisté optionnel avec revue humaine. Les fournisseurs externes ne sont sollicités qu’à la demande de l’utilisateur, avec ses propres identifiants.
 
@@ -53,13 +55,17 @@ procédure expérimentale et ses limites sont décrites dans
 npm test
 npm run build
 npm run test:ui:all
+npm run recette
+npm run recette:auto
 ```
 
-Le dernier script compile une fois puis exécute le parcours Electron général et dix parcours spécialisés. Chaque commande `npm run test:ui:<parcours>` reste autonome et compile avant son scénario. Sous Linux sans session graphique, lancer `xvfb-run -a npm run test:ui:all`. Les niveaux de CI, le déclenchement de qualification et les protections attendues sont décrits dans [docs/qualification-publique.md](docs/qualification-publique.md); la matrice 0.10.0 d’origine reste dans [docs/feuille-0.10.md](docs/feuille-0.10.md). Les tests CI n’équivalent pas à une validation manuelle sur un poste utilisateur.
+`test:ui:all` compile une fois puis exécute le parcours Electron général et dix parcours spécialisés. `recette` ouvre une session interactive isolée et conservée; `recette:auto` lance les groupes Playwright ciblés et produit un rapport. Les options, limites et règles de protection sont décrites dans [le protocole de recette](docs/protocole-recette.md). Chaque commande `npm run test:ui:<parcours>` reste autonome et compile avant son scénario. Sous Linux sans session graphique, lancer `xvfb-run -a npm run test:ui:all`. Les niveaux de CI, le déclenchement de qualification et les protections attendues sont décrits dans [docs/qualification-publique.md](docs/qualification-publique.md); la matrice 0.10.0 d’origine reste dans [docs/feuille-0.10.md](docs/feuille-0.10.md). Les tests CI n’équivalent pas à une validation manuelle sur un poste utilisateur.
+
+La recette finale du modèle article a été validée par le mainteneur (18/18). La dernière session locale isolée a réussi 159 tests métier, onze parcours Electron, cinq groupes `recette:auto` et la compilation. Ces résultats ne qualifient pas un bundle macOS; les limites d’isolation natives et documentaires sont détaillées dans le protocole.
 
 ## Objectifs et feuille de route
 
-Gear42 vise à structurer des références techniques, leurs preuves, relations et présentations, puis à produire des documents utiles à la préparation de matériel. Les décisions de portée, travaux terminés et suites envisagées figurent dans [ROADMAP.md](ROADMAP.md). La version actuelle utilise le schéma SQLite 15 et les migrations versionnées couvrent les schémas antérieurs pris en charge par le code.
+Gear42 vise à structurer des références techniques, leurs preuves, relations et présentations, puis à produire des documents utiles à la préparation de matériel. Les décisions de portée, travaux terminés et suites envisagées figurent dans [ROADMAP.md](ROADMAP.md). La version actuelle utilise le schéma SQLite 16. L’architecture cible et ses limites sont détaillées dans [le dossier du référentiel commun](docs/architecture-referentiel-commun.md). SQLite est le seul moteur implémenté et qualifié aujourd’hui.
 
 ### Développement assisté par intelligence artificielle
 

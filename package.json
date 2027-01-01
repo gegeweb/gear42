@@ -28,7 +28,9 @@
     "test:ui:csv": "npm run build && node tests/csv-window.cjs",
     "test:ui:all": "npm run build && npm run test:ui:compiled",
     "test:ui:compiled": "node scripts/test-ui-all.cjs",
-    "test:ui": "npm run build && node tests/window.cjs"
+    "test:ui": "npm run build && node tests/window.cjs",
+    "recette": "npm run build && node scripts/recette.cjs",
+    "recette:auto": "npm run build && node scripts/recette-auto.cjs"
   },
   "dependencies": {
     "@office-kit/xlsx": "0.28.1",
