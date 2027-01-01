@@ -59,7 +59,7 @@ async function run(en) {
     const click = (page, name) =>
       page.getByRole("button", { name, exact: true }).click();
     const close = async (page, name) => {
-      const closed = page.waitForEvent("close");
+      const closed = page.waitForEvent("close", { timeout: 10000 });
       await click(page, name).catch((error) => {
         if (!page.isClosed()) throw error;
       });

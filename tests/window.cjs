@@ -27,7 +27,7 @@ async function test() {
         return openSheet(action);
       if (w !== catalog && ["Fermer", "Close"].includes(name)) {
         const page = w;
-        const closed = page.waitForEvent("close");
+        const closed = page.waitForEvent("close", { timeout: 10000 });
         await action().catch((error) => {
           if (!page.isClosed()) throw error;
         });

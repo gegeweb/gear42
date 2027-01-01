@@ -33,8 +33,14 @@ async function run() {
       assert.notEqual(page, mainPage);
     }
     async function closeExchange() {
-      const closed = page.waitForEvent("close");
-      await page.getByRole("button", { name: "Fermer", exact: true }).click();
+      const exchangePage = page;
+      const closed = exchangePage.waitForEvent("close", { timeout: 10000 });
+      await exchangePage
+        .getByRole("button", { name: "Fermer", exact: true })
+        .click()
+        .catch((error) => {
+          if (!exchangePage.isClosed()) throw error;
+        });
       await closed;
       page = mainPage;
     }
