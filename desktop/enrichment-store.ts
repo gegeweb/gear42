@@ -58,7 +58,11 @@ export function storePreview(db: DB, preview: StoredEnrichmentPreview) {
         source.text.slice(0, 5000),
         preview.now,
         source.contentHash,
-        preview.searchProvider,
+        source.origin === "file" || source.origin === "manual"
+          ? source.origin
+          : preview.searchProvider === "langsearch+local"
+            ? "langsearch"
+            : preview.searchProvider,
       );
     }
     const insertProposal = db.prepare(

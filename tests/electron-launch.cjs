@@ -9,6 +9,10 @@ function executablePath() {
   const relativeExecutable = fs
     .readFileSync(path.join(electronPackage, "path.txt"), "utf8")
     .trim();
+  if (process.env.GEAR42_QUALIFICATION_DIR) {
+    const executable = path.join(sourceDist, relativeExecutable);
+    return process.platform === "win32" ? executable + ".exe" : executable;
+  }
   if (process.platform !== "darwin") return require("electron");
 
   const { prepareRuntime } = require("../scripts/electron-runtime.cjs");
@@ -23,7 +27,39 @@ function executablePath() {
 }
 
 async function launchElectron(options) {
-  return _electron.launch({ ...options, executablePath: executablePath() });
+  const qualification = process.env.GEAR42_QUALIFICATION_DIR;
+  const args = qualification
+    ? [
+        `--disk-cache-dir=${path.join(qualification, "electron", "cache")}`,
+        ...(options.args ?? []).filter(
+          (arg) =>
+            !arg.startsWith("--user-data-dir=") &&
+            !arg.startsWith("--disk-cache-dir="),
+        ),
+      ]
+    : options.args;
+  return _electron.launch({
+    ...options,
+    args,
+    env: qualification
+      ? {
+          ...(options.env ?? process.env),
+          GEAR42_GIT_REVISION: process.env.GEAR42_GIT_REVISION ?? "unknown",
+        }
+      : options.env,
+    executablePath: executablePath(),
+  });
 }
 
-module.exports = { launchElectron };
+function catalogRoot(testRoot) {
+  return process.env.GEAR42_QUALIFICATION_DIR
+    ? path.join(
+        process.env.GEAR42_QUALIFICATION_DIR,
+        "electron",
+        "userData",
+        "catalogs",
+      )
+    : path.join(testRoot, "catalogs");
+}
+
+module.exports = { launchElectron, catalogRoot };

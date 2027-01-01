@@ -37,26 +37,128 @@ import { Service, Locale, DemoState, WindowState } from "./service";
 import { EnrichmentSecrets, credentialsPath } from "./enrichment-secrets";
 import { EnrichmentPreferences } from "./enrichment-preferences";
 import { fieldIds } from "./presentation";
-import { packagedSessionDataPath, packagedUserDataPath } from "./app-paths";
+import {
+  configureQualification,
+  qualificationPathInside,
+  packagedSessionDataPath,
+  packagedUserDataPath,
+} from "./app-paths";
 import {
   contentHash,
   extractWithOpenAI,
   officialHttpsUrl,
   searchLangSearch,
   selectRelevantSources,
+  sourceHttpsUrl,
   timeoutDiagnostic,
   validDomain,
   validateItemMatch,
   type PropertyTarget,
 } from "./enrichment";
 app.setName("Gear42");
-if (app.isPackaged) {
+const qualificationSetting = process.env.GEAR42_QUALIFICATION_DIR;
+const qualificationRoot = qualificationSetting ?? "";
+const electronGetPath = (name: string) =>
+  app.getPath(name as Parameters<typeof app.getPath>[0]);
+const productionPaths = {
+  appData: electronGetPath("appData"),
+  userData: electronGetPath("userData"),
+  sessionData: electronGetPath("sessionData"),
+  cache: electronGetPath("cache"),
+  temp: electronGetPath("temp"),
+  logs: electronGetPath("logs"),
+};
+let qualificationDataRoot: string | undefined;
+if (qualificationSetting !== undefined) {
+  qualificationDataRoot = configureQualification(
+    qualificationRoot,
+    productionPaths,
+    {
+      version: app.getVersion(),
+      revision: process.env.GEAR42_GIT_REVISION ?? "unknown",
+      schema: 16,
+    },
+  ).root;
+} else if (app.isPackaged) {
   const appData = app.getPath("appData");
   const userData = packagedUserDataPath(appData);
   const sessionData = packagedSessionDataPath(appData);
   mkdirSync(sessionData, { recursive: true });
   app.setPath("userData", userData);
   app.setPath("sessionData", sessionData);
+}
+if (qualificationDataRoot) {
+  const nativeOpenDialog = dialog.showOpenDialog.bind(dialog);
+  const nativeSaveDialog = dialog.showSaveDialog.bind(dialog);
+  const sessionRoot = qualificationDataRoot;
+  mkdirSync(join(sessionRoot, "exports"), { recursive: true, mode: 0o700 });
+  function guardedOpenDialog(
+    options: Electron.OpenDialogOptions,
+  ): Promise<Electron.OpenDialogReturnValue>;
+  function guardedOpenDialog(
+    window: BrowserWindow,
+    options: Electron.OpenDialogOptions,
+  ): Promise<Electron.OpenDialogReturnValue>;
+  async function guardedOpenDialog(
+    windowOrOptions: BrowserWindow | Electron.OpenDialogOptions,
+    maybeOptions?: Electron.OpenDialogOptions,
+  ) {
+    const options =
+      maybeOptions ?? (windowOrOptions as Electron.OpenDialogOptions);
+    const safeOptions = {
+      ...options,
+      defaultPath:
+        options.defaultPath &&
+        qualificationPathInside(options.defaultPath, sessionRoot)
+          ? options.defaultPath
+          : sessionRoot,
+    };
+    const result = maybeOptions
+      ? await nativeOpenDialog(windowOrOptions as BrowserWindow, safeOptions)
+      : await nativeOpenDialog(safeOptions);
+    if (
+      !result.canceled &&
+      result.filePaths.some(
+        (path) => !qualificationPathInside(path, sessionRoot),
+      )
+    )
+      throw Error("Selected files must be inside the qualification session");
+    return result;
+  }
+  function guardedSaveDialog(
+    options: Electron.SaveDialogOptions,
+  ): Promise<Electron.SaveDialogReturnValue>;
+  function guardedSaveDialog(
+    window: BrowserWindow,
+    options: Electron.SaveDialogOptions,
+  ): Promise<Electron.SaveDialogReturnValue>;
+  async function guardedSaveDialog(
+    windowOrOptions: BrowserWindow | Electron.SaveDialogOptions,
+    maybeOptions?: Electron.SaveDialogOptions,
+  ) {
+    const options =
+      maybeOptions ?? (windowOrOptions as Electron.SaveDialogOptions);
+    const suggested =
+      options.defaultPath ?? join(sessionRoot, "exports", "export");
+    const safeOptions = {
+      ...options,
+      defaultPath: qualificationPathInside(suggested, sessionRoot)
+        ? suggested
+        : join(sessionRoot, "exports", basename(suggested)),
+    };
+    const result = maybeOptions
+      ? await nativeSaveDialog(windowOrOptions as BrowserWindow, safeOptions)
+      : await nativeSaveDialog(safeOptions);
+    if (
+      !result.canceled &&
+      result.filePath &&
+      !qualificationPathInside(result.filePath, sessionRoot)
+    )
+      throw Error("Save destinations must be inside the qualification session");
+    return result;
+  }
+  dialog.showOpenDialog = guardedOpenDialog;
+  dialog.showSaveDialog = guardedSaveDialog;
 }
 app.whenReady().then(() => {
   const root = join(app.getPath("userData"), "catalogs");
@@ -73,6 +175,26 @@ app.whenReady().then(() => {
   const enrichmentRequests = new Map<
     Electron.WebContents,
     { controller: AbortController; requestId: string }
+  >();
+  const enrichmentSearches = new Map<
+    string,
+    {
+      owner: Electron.WebContents;
+      articleId: string;
+      revision: number;
+      domain: string;
+      identity: { brand: string; model: string; sku: string };
+      model: string;
+      propertyIds: string[];
+      queryDigest: string;
+      sources: import("./enrichment").SearchSource[];
+      searchDurationMs: number;
+      inputTokens: number;
+      outputTokens: number;
+      rejectedUrls: number;
+      searchRequests: number;
+      createdAt: number;
+    }
   >();
   const enrichmentE2E =
     !app.isPackaged && process.env.GEAR42_ENRICHMENT_E2E === "1";
@@ -148,8 +270,14 @@ app.whenReady().then(() => {
     if (e.senderFrame !== page.mainFrame) throw Error("Forbidden");
     return app.getVersion();
   });
+  ipcMain.handle("qualificationMode", (e) => {
+    if (e.senderFrame !== page.mainFrame) throw Error("Forbidden");
+    return !!qualificationRoot;
+  });
   ipcMain.handle("enrichmentCredentialStatus", async (e) => {
     enrichmentCaller(e);
+    if (qualificationRoot && !enrichmentTestKeys)
+      return { available: false, langsearch: false, openai: false };
     return enrichmentTestKeys
       ? {
           available: true,
@@ -160,6 +288,8 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("importEnrichmentCredentials", async (e) => {
     enrichmentCaller(e);
+    if (qualificationRoot && !enrichmentTestKeys)
+      throw Error("Provider credentials are disabled during qualification");
     if (
       !enrichmentTestKeys &&
       !(await safeStorage.isAsyncEncryptionAvailable())
@@ -216,6 +346,8 @@ app.whenReady().then(() => {
   });
   ipcMain.handle("removeEnrichmentCredential", async (e, provider) => {
     enrichmentCaller(e);
+    if (qualificationRoot && !enrichmentTestKeys)
+      throw Error("Provider credentials are disabled during qualification");
     if (provider !== "langsearch" && provider !== "openai")
       throw Error("Invalid provider");
     const key = provider as "langsearch" | "openai";
@@ -234,15 +366,10 @@ app.whenReady().then(() => {
     return enrichmentPreferences.getModel();
   });
   ipcMain.handle("openEnrichmentSource", async (e, value) => {
-    const sheet = sheetFor(e);
-    if (!sheet.article || typeof value !== "string") throw Error("Forbidden");
-    const snapshot = state(sheet.db, sheet.article).catalog;
-    const article = snapshot.articles.find((item) => item.id === sheet.article);
-    const brand = snapshot.directory.brand.find(
-      (item) => item.id === article?.identification?.brandId,
-    );
-    const url = officialHttpsUrl(value, brand?.officialDomain ?? "");
-    if (!url) throw Error("Invalid official source URL");
+    sheetFor(e);
+    if (typeof value !== "string") throw Error("Forbidden");
+    const url = sourceHttpsUrl(value);
+    if (!url) throw Error("Invalid source URL");
     await shell.openExternal(url);
     return true;
   });
@@ -256,8 +383,185 @@ app.whenReady().then(() => {
     if (current && current.requestId === requestId) current.controller.abort();
     return !!current && current.requestId === requestId && !!sheet.article;
   });
+  ipcMain.handle("enrichmentSources", async (e, request) => {
+    const sheet = sheetFor(e);
+    if (qualificationRoot && !enrichmentE2E)
+      throw Error(
+        "External enrichment providers are disabled during qualification",
+      );
+    if (enrichmentRequests.has(e.sender))
+      throw Error("Enrichment already running");
+    for (const [id, context] of enrichmentSearches)
+      if (
+        Date.now() - context.createdAt > 15 * 60_000 ||
+        context.owner.isDestroyed()
+      )
+        enrichmentSearches.delete(id);
+    const controller = new AbortController();
+    const requestId = String(request?.requestId ?? "");
+    enrichmentRequests.set(e.sender, { controller, requestId });
+    try {
+      if (
+        !request ||
+        typeof request.requestId !== "string" ||
+        request.articleId !== sheet.article ||
+        !Number.isSafeInteger(request.expectedRevision) ||
+        !Array.isArray(request.propertyIds) ||
+        request.propertyIds.length > 100 ||
+        new Set(request.propertyIds).size !== request.propertyIds.length ||
+        request.propertyIds.some((id: unknown) => typeof id !== "string") ||
+        !["official", "expanded"].includes(request.scope)
+      )
+        throw Error("Invalid enrichment search request");
+      const current = state(sheet.db, sheet.article).catalog.articles.find(
+        (item) => item.id === sheet.article,
+      );
+      if (!current || current.revision !== request.expectedRevision)
+        throw Error("Stale enrichment article");
+      const snapshot = state(sheet.db, sheet.article).catalog;
+      const brand = snapshot.directory.brand.find(
+        (item) => item.id === current.identification?.brandId,
+      );
+      const domain = validDomain(brand?.officialDomain ?? "");
+      if (!domain) throw Error("No official manufacturer domain configured");
+      const identity = current.identification!;
+      if (!identity.model.trim()) throw Error("Manufacturer model is required");
+      const model = enrichmentPreferences.getModel();
+      const definitions = snapshot.directory.dictionary.filter(
+        (item) =>
+          item.category === "property" &&
+          !item.archived &&
+          item.id !== fieldIds.net_kg &&
+          request.propertyIds.includes(item.id),
+      );
+      if (definitions.length !== request.propertyIds.length)
+        throw Error("Unknown enrichment property");
+      const query = [
+        request.scope === "official" ? `site:${domain}` : "",
+        `"${identity.model}"`,
+        identity.sku ? `"${identity.sku}"` : "",
+        identity.family ? `"${identity.family}"` : "",
+        ...definitions.map((item) => item.name),
+        "manufacturer specifications manual datasheet",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const queryDigest = contentHash(
+        JSON.stringify({
+          domain,
+          query,
+          identity: [identity.brand, identity.model, identity.sku],
+          propertyIds: request.propertyIds,
+          model,
+          scope: request.scope,
+        }),
+      );
+      let prior;
+      if (request.scope === "expanded") {
+        prior = enrichmentSearches.get(String(request.priorSearchId ?? ""));
+        if (
+          !prior ||
+          prior.owner !== e.sender ||
+          prior.articleId !== current.id ||
+          prior.revision !== current.revision ||
+          JSON.stringify([...prior.propertyIds].sort()) !==
+            JSON.stringify([...request.propertyIds].sort())
+        )
+          throw Error("Stale enrichment search");
+      } else if (
+        enrichmentSearches.size > 20 ||
+        Date.now() - (lastEnrichmentByArticle.get(current.id) ?? 0) < 10_000
+      ) {
+        throw Error("Enrichment rate limit reached");
+      }
+      const langsearchKey = enrichmentTestKeys
+        ? enrichmentFixtureCredentials.langsearch
+        : await secrets.get("langsearch");
+      if (!langsearchKey) throw Error("Enrichment providers not configured");
+      lastEnrichmentByArticle.set(current.id, Date.now());
+      const searchTimeoutMs = 60_000;
+      const signal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(searchTimeoutMs),
+      ]);
+      const started = performance.now();
+      let result: Awaited<ReturnType<typeof searchLangSearch>>;
+      try {
+        result = await searchLangSearch(
+          langsearchKey,
+          {
+            query,
+            domain: request.scope === "official" ? domain : null,
+            count: 5,
+            maxCharacters: 2500,
+          },
+          signal,
+          enrichmentFetch,
+        );
+      } catch (error) {
+        const diagnostic = timeoutDiagnostic(
+          "LangSearch",
+          signal.reason,
+          searchTimeoutMs,
+        );
+        throw Error(
+          "Search provider: " +
+            (diagnostic ??
+              (error instanceof Error ? error.message : "unknown failure")),
+        );
+      }
+      const found = selectRelevantSources(
+        result.sources.filter((source) => source.text.trim()),
+        identity.model,
+      );
+      const existing = prior?.sources ?? [];
+      const seen = new Set(existing.map((source) => source.url));
+      const additions = found
+        .filter((source) => !seen.has(source.url))
+        .map((source, index) => ({ ...source, id: existing.length + index }));
+      const sources = [...existing, ...additions].slice(0, 5);
+      const searchId = prior ? String(request.priorSearchId) : randomUUID();
+      const context = {
+        owner: e.sender,
+        articleId: current.id,
+        revision: current.revision!,
+        domain,
+        identity: {
+          brand: identity.brand,
+          model: identity.model,
+          sku: identity.sku,
+        },
+        model,
+        propertyIds: [...request.propertyIds],
+        queryDigest,
+        sources,
+        searchDurationMs:
+          (prior?.searchDurationMs ?? 0) +
+          Math.round(performance.now() - started),
+        inputTokens: (prior?.inputTokens ?? 0) + result.inputTokens,
+        outputTokens: (prior?.outputTokens ?? 0) + result.outputTokens,
+        rejectedUrls: (prior?.rejectedUrls ?? 0) + result.rejectedUrls,
+        searchRequests: (prior?.searchRequests ?? 0) + 1,
+        createdAt: Date.now(),
+      };
+      enrichmentSearches.set(searchId, context);
+      return {
+        searchId,
+        scope: request.scope as "official" | "expanded",
+        sources,
+        durationMs: Math.round(performance.now() - started),
+        rejectedUrls: context.rejectedUrls,
+      };
+    } finally {
+      enrichmentRequests.delete(e.sender);
+    }
+  });
   ipcMain.handle("enrichmentPreview", async (e, request) => {
     const sheet = sheetFor(e);
+    if (qualificationRoot && !enrichmentE2E)
+      throw Error(
+        "External enrichment providers are disabled during qualification",
+      );
     if (enrichmentRequests.has(e.sender))
       throw Error("Enrichment already running");
     const controller = new AbortController();
@@ -272,10 +576,39 @@ app.whenReady().then(() => {
         request.articleId !== sheet.article ||
         !Number.isSafeInteger(request.expectedRevision) ||
         !Array.isArray(request.propertyIds) ||
-        request.propertyIds.length < 1 ||
         request.propertyIds.length > 100 ||
         new Set(request.propertyIds).size !== request.propertyIds.length ||
-        request.propertyIds.some((id: unknown) => typeof id !== "string")
+        request.propertyIds.some((id: unknown) => typeof id !== "string") ||
+        (request.searchId !== undefined &&
+          typeof request.searchId !== "string") ||
+        (request.selectedSourceIds !== undefined &&
+          (!Array.isArray(request.selectedSourceIds) ||
+            request.selectedSourceIds.some(
+              (id: unknown) => !Number.isSafeInteger(id),
+            ))) ||
+        (request.localSources !== undefined &&
+          (!Array.isArray(request.localSources) ||
+            request.localSources.length > 5 ||
+            request.localSources.some((source: unknown) => {
+              if (!source || typeof source !== "object") return true;
+              const value = source as Record<string, unknown>;
+              return (
+                typeof value.id !== "string" ||
+                value.id.length > 100 ||
+                typeof value.title !== "string" ||
+                value.title.length > 200 ||
+                typeof value.text !== "string" ||
+                !value.text.trim() ||
+                value.text.length > 8000 ||
+                !["file", "manual"].includes(String(value.origin)) ||
+                !["pdf", "file", "paste"].includes(String(value.method)) ||
+                typeof value.location !== "string" ||
+                value.location.length > 100 ||
+                typeof value.consultedAt !== "string" ||
+                value.consultedAt.length > 40 ||
+                typeof value.truncated !== "boolean"
+              );
+            })))
       )
         throw Error("Invalid enrichment request");
       const snapshot = state(sheet.db, sheet.article).catalog;
@@ -287,8 +620,11 @@ app.whenReady().then(() => {
       const brand = snapshot.directory.brand.find(
         (item) => item.id === article.identification?.brandId,
       );
-      const domain = validDomain(brand?.officialDomain ?? "");
-      if (!domain) throw Error("No official manufacturer domain configured");
+      const domain = validDomain(brand?.officialDomain ?? "") ?? "";
+      const localInputs = (request.localSources ??
+        []) as import("./enrichment").LocalEnrichmentSource[];
+      if (!domain && !request.searchId && localInputs.length === 0)
+        throw Error("No official manufacturer domain configured");
       const definitions = snapshot.directory.dictionary.filter(
         (item) =>
           item.category === "property" &&
@@ -345,8 +681,7 @@ app.whenReady().then(() => {
                 },
               ],
       );
-      if (!targets.length || targets.length > 200)
-        throw Error("Invalid enrichment target count");
+      if (targets.length > 200) throw Error("Invalid enrichment target count");
       const model = enrichmentPreferences.getModel();
       const identity = article.identification!;
       if (!identity.model.trim()) throw Error("Manufacturer model is required");
@@ -360,7 +695,7 @@ app.whenReady().then(() => {
       ]
         .filter(Boolean)
         .join(" ");
-      const queryDigest = contentHash(
+      const requestDigest = contentHash(
         JSON.stringify({
           domain,
           query,
@@ -368,16 +703,94 @@ app.whenReady().then(() => {
           targets,
           model,
           providers: [
-            "langsearch-web-search-v1",
-            "openai-responses-json-schema-v2-discovery",
+            ...(localInputs.length ? [] : ["langsearch-web-search-v1"]),
+            "openai-responses-json-schema-v3-physical-fields",
           ],
+          localSources: localInputs.map((source) => [
+            source.id,
+            source.origin,
+            source.title,
+            source.location,
+            source.method,
+            contentHash(source.text),
+          ]),
         }),
       );
-      const cached = sheet.db.cachedEnrichmentPreview(
-        article.id,
-        article.revision!,
-        queryDigest,
+      const searchContext = request.searchId
+        ? enrichmentSearches.get(request.searchId)
+        : undefined;
+      if (
+        request.searchId &&
+        (!searchContext ||
+          searchContext.owner !== e.sender ||
+          searchContext.articleId !== article.id ||
+          searchContext.revision !== article.revision ||
+          searchContext.model !== model ||
+          JSON.stringify([...searchContext.propertyIds].sort()) !==
+            JSON.stringify([...request.propertyIds].sort()))
+      )
+        throw Error("Stale enrichment search");
+      const selectedSources = searchContext
+        ? searchContext.sources.filter((source) =>
+            request.selectedSourceIds?.includes(source.id),
+          )
+        : [];
+      if (
+        searchContext &&
+        (selectedSources.length !== request.selectedSourceIds?.length ||
+          !selectedSources.length ||
+          selectedSources.some((source) => !sourceHttpsUrl(source.url)))
+      )
+        throw Error("Invalid selected enrichment sources");
+      const localSources: import("./enrichment").SearchSource[] =
+        localInputs.map((source, index) => ({
+          id: 100 + index,
+          title: basename(source.title.replaceAll("\\", "/")).slice(0, 200),
+          url: "",
+          text: source.text,
+          official: false,
+          publishedAt: null,
+          contentHash: contentHash(source.text),
+          origin: source.origin,
+          location: source.location,
+          method: source.method,
+          truncated: source.truncated,
+        }));
+      if (
+        new Set(localInputs.map((source) => source.id)).size !==
+        localInputs.length
+      )
+        throw Error("Duplicate selected local source");
+      const queryDigest = contentHash(
+        JSON.stringify({
+          requestDigest,
+          selectedSources: [...selectedSources, ...localSources].map(
+            (source) => [
+              source.id,
+              source.origin ?? "web",
+              source.url,
+              source.contentHash || contentHash(source.text),
+            ],
+          ),
+        }),
       );
+      const selectedTotal = selectedSources.length + localSources.length;
+      if (!selectedTotal || selectedTotal > 5)
+        throw Error("Select between one and five source excerpts");
+      if (
+        [...selectedSources, ...localSources].reduce(
+          (total, source) => total + source.text.length,
+          0,
+        ) > 20_000
+      )
+        throw Error("Selected source text exceeds local limit");
+      const cached = !searchContext
+        ? sheet.db.cachedEnrichmentPreview(
+            article.id,
+            article.revision!,
+            queryDigest,
+          )
+        : undefined;
       if (cached && !request.forceRefresh)
         return {
           ...cached,
@@ -394,47 +807,76 @@ app.whenReady().then(() => {
         };
       if (
         enrichmentRequests.size > 2 ||
-        Date.now() - (lastEnrichmentByArticle.get(article.id) ?? 0) < 10_000
+        (!searchContext &&
+          Date.now() - (lastEnrichmentByArticle.get(article.id) ?? 0) < 10_000)
       )
         throw Error("Enrichment rate limit reached");
-      const langsearchKey = enrichmentTestKeys
-        ? enrichmentFixtureCredentials.langsearch
-        : await secrets.get("langsearch");
+      const needsWebSearch = !searchContext && localSources.length === 0;
+      const langsearchKey = needsWebSearch
+        ? enrichmentTestKeys
+          ? enrichmentFixtureCredentials.langsearch
+          : await secrets.get("langsearch")
+        : undefined;
       const openaiKey = enrichmentTestKeys
         ? enrichmentFixtureCredentials.openai
         : await secrets.get("openai");
-      if (!langsearchKey || !openaiKey)
+      if (!openaiKey || (needsWebSearch && !langsearchKey))
         throw Error("Enrichment providers not configured");
-      lastEnrichmentByArticle.set(article.id, Date.now());
-      const searchTimeoutMs = 60_000;
-      const searchSignal = AbortSignal.any([
-        controller.signal,
-        AbortSignal.timeout(searchTimeoutMs),
-      ]);
+      if (!searchContext) lastEnrichmentByArticle.set(article.id, Date.now());
       const started = performance.now();
-      const searchStarted = performance.now();
       let search: Awaited<ReturnType<typeof searchLangSearch>>;
-      try {
-        search = await searchLangSearch(
-          langsearchKey,
-          { query, domain, count: 3, maxCharacters: 2500 },
-          searchSignal,
-          enrichmentFetch,
+      let sources: import("./enrichment").SearchSource[];
+      let searchDurationMs: number;
+      if (searchContext) {
+        sources = [...selectedSources, ...localSources];
+        searchDurationMs = searchContext.searchDurationMs;
+        search = {
+          sources: selectedSources,
+          inputTokens: searchContext.inputTokens,
+          outputTokens: searchContext.outputTokens,
+          rejectedUrls: searchContext.rejectedUrls,
+        };
+      } else if (localSources.length) {
+        sources = localSources;
+        searchDurationMs = 0;
+        search = {
+          sources: localSources,
+          inputTokens: 0,
+          outputTokens: 0,
+          rejectedUrls: 0,
+        };
+      } else {
+        const searchTimeoutMs = 60_000;
+        const searchSignal = AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(searchTimeoutMs),
+        ]);
+        const searchStarted = performance.now();
+        try {
+          search = await searchLangSearch(
+            langsearchKey!,
+            { query, domain, count: 3, maxCharacters: 2500 },
+            searchSignal,
+            enrichmentFetch,
+          );
+        } catch (error) {
+          const diagnostic = timeoutDiagnostic(
+            "LangSearch",
+            searchSignal.reason,
+            searchTimeoutMs,
+          );
+          if (diagnostic) throw Error(diagnostic);
+          throw Error(
+            "Search provider: " +
+              (error instanceof Error ? error.message : "unknown failure"),
+          );
+        }
+        searchDurationMs = Math.round(performance.now() - searchStarted);
+        sources = selectRelevantSources(
+          search.sources.filter((source) => source.text.trim()),
+          identity.model,
         );
-      } catch (error) {
-        const diagnostic = timeoutDiagnostic(
-          "LangSearch",
-          searchSignal.reason,
-          searchTimeoutMs,
-        );
-        if (diagnostic) throw Error(diagnostic);
-        throw error;
       }
-      const searchDurationMs = Math.round(performance.now() - searchStarted);
-      const sources = selectRelevantSources(
-        search.sources.filter((source) => source.text.trim()),
-        identity.model,
-      );
       if (!sources.length) throw Error("No official source text found");
       const extractionStarted = performance.now();
       const extractionTimeoutMs = 90_000;
@@ -468,7 +910,10 @@ app.whenReady().then(() => {
           extractionTimeoutMs,
         );
         if (diagnostic) throw Error(diagnostic);
-        throw error;
+        throw Error(
+          "Extraction provider: " +
+            (error instanceof Error ? error.message : "unknown failure"),
+        );
       }
       const extractionDurationMs = Math.round(
         performance.now() - extractionStarted,
@@ -480,7 +925,11 @@ app.whenReady().then(() => {
         sessionId,
         articleId: article.id,
         expectedRevision: article.revision!,
-        searchProvider: "langsearch",
+        searchProvider: searchContext
+          ? localSources.length
+            ? "langsearch+local"
+            : "langsearch"
+          : "local",
         extractionProvider: "openai",
         model,
         queryDigest,
@@ -492,7 +941,10 @@ app.whenReady().then(() => {
           openaiOutput: extraction.outputTokens,
           openaiReasoning: extraction.reasoningTokens,
           effectiveModel: extraction.effectiveModel,
-          requests: { langsearch: 1, openai: 1 },
+          requests: {
+            langsearch: searchContext?.searchRequests ?? 1,
+            openai: 1,
+          },
           searchDurationMs,
           extractionDurationMs,
           totalDurationMs,
@@ -510,6 +962,7 @@ app.whenReady().then(() => {
         discoveredProperties: extraction.discovered_properties,
         now,
       });
+      if (request.searchId) enrichmentSearches.delete(request.searchId);
       return {
         cacheHit: false,
         sessionId,
@@ -534,7 +987,10 @@ app.whenReady().then(() => {
           openaiCachedInput: extraction.cachedInputTokens,
           openaiOutput: extraction.outputTokens,
           openaiReasoning: extraction.reasoningTokens,
-          requests: { langsearch: 1, openai: 1 },
+          requests: {
+            langsearch: searchContext?.searchRequests ?? 1,
+            openai: 1,
+          },
           searchDurationMs,
           extractionDurationMs,
           totalDurationMs,
@@ -704,11 +1160,16 @@ app.whenReady().then(() => {
     const child = makeWindow();
     const sender = child.webContents;
     exchanges.set(sender, { win: child, catalog });
-    child.setTitle(
+    const title =
       locale === "fr"
-        ? "Échanges de catalogue · Gear42"
-        : "Catalog exchange · Gear42",
-    );
+        ? "Échanges de données — Gear42"
+        : "Data exchange — Gear42";
+    child.setTitle(title);
+    child.webContents.on("page-title-updated", (event) => {
+      event.preventDefault();
+      child.setTitle(title);
+    });
+    child.webContents.once("did-finish-load", () => child.setTitle(title));
     child.on("closed", () => exchanges.delete(sender));
     child.loadFile(
       file,
@@ -1164,7 +1625,8 @@ app.whenReady().then(() => {
       if (key === "manage" && e.senderFrame !== page.mainFrame) {
         const { db } = sheetFor(e);
         const edit = args[0];
-        if (edit?.section !== "dictionary") throw Error("Forbidden");
+        if (!["dictionary", "brand", "family"].includes(edit?.section))
+          throw Error("Forbidden");
         const { fromEnrichment: _fromEnrichment, ...safeEdit } = edit;
         const result = new Service(db).manage({ ...safeEdit, fromSheet: true });
         notify(state(db));

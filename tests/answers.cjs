@@ -16,8 +16,18 @@ const {
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "gear42-answers-")),
     repo = new SQLite(root),
-    service = new Service(repo),
-    c = service.create("A");
+    service = new Service(repo);
+  let c = service.create("A");
+  repo.close();
+  const fixtureDb = new (require("node:sqlite").DatabaseSync)(
+    join(root, c.id, "catalog.sqlite"),
+  );
+  fixtureDb
+    .prepare("UPDATE article SET sku_reason=NULL WHERE id=?")
+    .run(c.articles[0].id);
+  fixtureDb.close();
+  repo.open(c.id);
+  c = repo.read();
   t.after(() => {
     repo.close();
     rmSync(root, { recursive: true, force: true });

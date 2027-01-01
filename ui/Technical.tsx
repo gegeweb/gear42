@@ -35,7 +35,7 @@ export type Entry = {
   verified?: boolean;
 };
 type Props = {
-  assist: import("./Excerpt").Assist;
+  assist: import("./Excerpt").Assist & { globalTrigger?: number };
   traces: ReturnType<typeof assess>["traces"];
   catalog: Snapshot;
   family: string;

@@ -31,6 +31,14 @@ try {
   const catalog = service.create("CSV fictif");
   const exported = service.exportCsv();
   assert.match(exported.content, /^code,name,family_id,brand_id,kind/);
+  const exportedHeaders = parseCsv(exported.content).headers;
+  assert.ok(exportedHeaders.includes("net_kg"));
+  assert.ok(exportedHeaders.includes("impedance_ohm"));
+  assert.ok(
+    !exportedHeaders.includes(
+      "property:" + require("../dist/desktop/presentation").fieldIds.net_kg,
+    ),
+  );
   assert.equal(parseCsv(exported.content).rows[0][0], "'DEMO-001");
   assert.ok(exported.warnings.length);
   const template = parseCsv(service.templateCsv());

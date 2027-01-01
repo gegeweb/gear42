@@ -14,8 +14,17 @@ const {
   matches,
   evaluate,
   formatMeasure,
+  formatLogisticsNumber,
   count,
 } = require("../dist/desktop/measures");
+test("transport volumes are displayed to three locale-aware decimals without mutating calculation values", () => {
+  const precise = 0.054456678;
+  assert.equal(formatLogisticsNumber(precise, "m³", "fr"), "0,054 m³");
+  assert.equal(formatLogisticsNumber(precise, "m³", "en"), "0.054 m³");
+  assert.equal(formatLogisticsNumber(0.0004, "m³", "fr"), "<0,001 m³");
+  assert.equal(formatLogisticsNumber(0.0004, "m³", "en"), "<0.001 m³");
+  assert.equal(precise, 0.054456678);
+});
 function setup(t) {
   const root = mkdtempSync(join(tmpdir(), "gear42-measures-"));
   const repo = new SQLite(root),

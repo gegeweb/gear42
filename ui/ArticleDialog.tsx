@@ -52,6 +52,7 @@ import {
   type Language,
 } from "./editorial";
 import { Identification } from "./Identification";
+import { identificationMode } from "../desktop/validation";
 import {
   identity,
   speakerDemo,
@@ -125,7 +126,11 @@ export function ArticleDialog({
       () => item.plannerProfile ?? emptyPlannerProfile(),
     ),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState(false);
+    [error, setError] = useState<{
+      message: string;
+      tab: string;
+    } | null>(null);
+  const [globalEnrichmentTrigger, setGlobalEnrichmentTrigger] = useState(0);
   const [enrichmentDefinitions, setEnrichmentDefinitions] = useState<
     import("../desktop/dictionary").Definition[]
   >([]);
@@ -499,11 +504,13 @@ export function ArticleDialog({
           "Item changed elsewhere. Compare the draft.",
         )
       : validating &&
-          ((!demo.brand.trim() && !exempt(demo.brandReason)) ||
-            (!demo.sku.trim() && !exempt(demo.skuReason)))
+          (identificationMode(demo, hasTag) === "unknown" ||
+            identificationMode(demo, hasTag) === "ambiguous" ||
+            (identificationMode(demo, hasTag) === "manufacturer" &&
+              !demo.sku.trim()))
         ? t(
-            "Marque et SKU ou motifs requis",
-            "Brand and SKU or reasons required",
+            "Marque et SKU fabricant, ou identification générique/interne",
+            "Manufacturer brand and SKU, or generic/in-house identification",
           )
         : !draft.name.trim()
           ? t("Désignation obligatoire", "Name required")
@@ -535,6 +542,18 @@ export function ArticleDialog({
         <dd>
           {t(kinds[current.freight.kind][0], kinds[current.freight.kind][1])}
         </dd>
+        {current.brand.trim() && (
+          <>
+            <dt>{t("Marque", "Brand")}</dt>
+            <dd>{current.brand}</dd>
+          </>
+        )}
+        {current.model.trim() && (
+          <>
+            <dt>{t("Modèle", "Model")}</dt>
+            <dd>{current.model}</dd>
+          </>
+        )}
         {accessories.length > 0 && (
           <>
             <dt>{t("Accessoires", "Accessories")}</dt>
@@ -708,7 +727,7 @@ export function ArticleDialog({
     setCopy(fresh);
     setStart(item);
     setChangeId(crypto.randomUUID());
-    setError(false);
+    setError(null);
   }
   const editorialError =
     copyChanged && item.presentation.unsupported
@@ -739,7 +758,9 @@ export function ArticleDialog({
               (impedance !== null && !Number.isFinite(impedance)))
           ? "technical"
           : freightIssue
-            ? "logistics"
+            ? freightIssue === "required"
+              ? "technical"
+              : "logistics"
             : "";
   function startEdit() {
     setAssistance({ decisions: [], lines: [] });
@@ -827,7 +848,7 @@ export function ArticleDialog({
     setCopy(initial);
     setEditing(false);
     setEnrichmentDefinitions([]);
-    setError(false);
+    setError(null);
     choose(
       active === "identity" || active === "description" ? "overview" : active,
     );
@@ -1033,12 +1054,52 @@ export function ArticleDialog({
       saved(next.catalog);
       setEditing(false);
       setEnrichmentDefinitions([]);
-      setError(false);
+      setError(null);
       choose(
         active === "identity" || active === "description" ? "overview" : active,
       );
-    } catch {
-      setError(true);
+    } catch (failure) {
+      const message =
+        failure instanceof Error ? failure.message : String(failure);
+      setError(
+        /stale|revision|modified elsewhere/i.test(message)
+          ? {
+              message: t(
+                "Conflit de révision : la fiche a changé depuis son ouverture. Vos saisies sont conservées; comparez les versions avant de réessayer.",
+                "Revision conflict: the item changed since it was opened. Your edits are preserved; compare versions before retrying.",
+              ),
+              tab: active,
+            }
+          : /missing identity|physical measurements|invalid dimensions|technical validation/i.test(
+                message,
+              )
+            ? {
+                message: t(
+                  "La validation de la fiche est refusée. Corrigez les obligations signalées dans Identification, Technique ou Logistique.",
+                  "Article validation was refused. Correct the requirements marked in Identification, Technical or Logistics.",
+                ),
+                tab: /physical|dimensions/i.test(message)
+                  ? "technical"
+                  : "identity",
+              }
+            : /reserved code|unknown brand|unknown article|forbidden|duplicate|invalid/i.test(
+                  message,
+                )
+              ? {
+                  message: t(
+                    "Erreur métier : une règle ou une valeur empêche l’enregistrement. Vos saisies sont conservées; consultez l’onglet concerné.",
+                    "Business rule error: a rule or value prevents saving. Your edits are preserved; check the relevant tab.",
+                  ),
+                  tab: active,
+                }
+              : {
+                  message: t(
+                    "Erreur de persistance ou erreur technique inattendue. Vos saisies restent ouvertes dans cette fiche; réessayez ou copiez-les avant de quitter.",
+                    "Persistence or unexpected technical error. Your edits remain open in this item; retry or copy them before leaving.",
+                  ),
+                  tab: active,
+                },
+      );
     } finally {
       setBusy(false);
     }
@@ -1067,7 +1128,33 @@ export function ArticleDialog({
       </button>
     );
   }
-  const hasMeasures = !digital && (kpis.length > 0 || item.net_kg !== null);
+  const articleDimensions = item.physical?.dimensions ?? [null, null, null];
+  const displayedDimensions = articleDimensions.map((value) =>
+    value === null
+      ? "—"
+      : (Number(value) / (current.freight.kind === 2 ? 10 : 1)).toLocaleString(
+          catalog.locale,
+          {
+            maximumSignificantDigits: 15,
+          },
+        ),
+  );
+  const hasArticleDimensions = articleDimensions.some(
+    (value) => value !== null,
+  );
+  const hasDistinctUseDimensions =
+    !current.freight.same &&
+    current.freight.use.some((value, index) => {
+      if (!value.trim()) return false;
+      const use = Number(value.replace(",", "."));
+      const transport = Number(
+        current.freight.transport[index].replace(",", "."),
+      );
+      return !Number.isFinite(transport) || use !== transport;
+    });
+  const hasMeasures =
+    !digital &&
+    (kpis.length > 0 || item.net_kg !== null || hasArticleDimensions);
   return (
     <dialog
       className="sheet article-sheet"
@@ -1109,6 +1196,24 @@ export function ArticleDialog({
             {heading || "—"}
           </h2>
         </div>
+        <button
+          disabled={editing && dirty}
+          title={
+            editing && dirty
+              ? t(
+                  "Enregistrez ou annulez les modifications avant l’enrichissement",
+                  "Save or discard edits before enrichment",
+                )
+              : undefined
+          }
+          onClick={() => {
+            if (!editing) startEdit();
+            choose("technical");
+            setGlobalEnrichmentTrigger((value) => value + 1);
+          }}
+        >
+          {t("Enrichir la fiche", "Enrich article")}
+        </button>
         <button
           onClick={() => showJournal(true)}
           aria-label={
@@ -1208,6 +1313,19 @@ export function ArticleDialog({
                     </button>
                   ))}
                   {weightMetric()}
+                  {hasArticleDimensions && (
+                    <button
+                      className="metric"
+                      onClick={() => choose("technical")}
+                    >
+                      <Icon name="box" />
+                      {t("Dimensions de l’article", "Article dimensions")}
+                      <strong>
+                        {displayedDimensions.join(" × ")}{" "}
+                        {current.freight.kind === 2 ? "cm" : "mm"}
+                      </strong>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -1293,6 +1411,9 @@ export function ArticleDialog({
             rename={(name) => setDraft({ ...draft, name })}
             t={t}
             review={review}
+            catalogId={catalog.id}
+            token={catalog.token}
+            saved={saved}
           />
         )}
         {active === "description" && item.presentation.unsupported && (
@@ -1336,6 +1457,182 @@ export function ArticleDialog({
             </details>
           )}
         {active === "technical" && (
+          <details open className="physical-specifications">
+            <summary>
+              {t("Caractéristiques physiques", "Physical specifications")}
+            </summary>
+            {current.freight.kind === 4 ? (
+              <p>
+                {t(
+                  "Sans objet pour une référence immatérielle.",
+                  "Not applicable to an intangible reference.",
+                )}
+              </p>
+            ) : (
+              <>
+                <div className="physical-grid">
+                  {[
+                    t("Largeur (L)", "Width (W)"),
+                    t("Hauteur (H)", "Height (H)"),
+                    t("Profondeur (P)", "Depth (D)"),
+                  ].map((label, index) =>
+                    editing ? (
+                      <label key={label}>
+                        <span>
+                          {label} · mm{" "}
+                          {current.freight.kind === 0 && <em>*</em>}
+                        </span>
+                        <input
+                          aria-label={label + " (mm)"}
+                          inputMode="decimal"
+                          value={current.freight.transport[index]}
+                          onChange={(event) =>
+                            update({
+                              ...current,
+                              freight: {
+                                ...current.freight,
+                                transport: current.freight.transport.map(
+                                  (value, i) =>
+                                    i === index ? event.target.value : value,
+                                ) as [string, string, string],
+                              },
+                            })
+                          }
+                        />
+                      </label>
+                    ) : (
+                      <div key={label}>
+                        <small>
+                          {label} · {current.freight.kind === 2 ? "cm" : "mm"}
+                        </small>
+                        <b>
+                          {current.freight.transport[index]
+                            ? (
+                                Number(current.freight.transport[index]) /
+                                (current.freight.kind === 2 ? 10 : 1)
+                              ).toLocaleString(catalog.locale, {
+                                maximumSignificantDigits: 15,
+                              })
+                            : "—"}
+                        </b>
+                      </div>
+                    ),
+                  )}
+                  {editing ? (
+                    <label className="physical-weight">
+                      <span>
+                        {t("Poids net", "Net weight")} · kg{" "}
+                        {current.freight.kind === 0 && <em>*</em>}
+                      </span>
+                      <input
+                        id="net-weight"
+                        aria-label={t("Poids net (kg)", "Net weight (kg)")}
+                        inputMode="decimal"
+                        value={draft.net_kg}
+                        onChange={(event) =>
+                          setDraft({ ...draft, net_kg: event.target.value })
+                        }
+                      />
+                    </label>
+                  ) : (
+                    <div className="physical-weight">
+                      <small>{t("Poids net", "Net weight")} · kg</small>
+                      <b>
+                        {draft.net_kg
+                          ? Number(
+                              draft.net_kg.replace(",", "."),
+                            ).toLocaleString(catalog.locale, {
+                              maximumSignificantDigits: 15,
+                            })
+                          : "—"}
+                      </b>
+                    </div>
+                  )}
+                </div>
+                {editing ? (
+                  <label className="physical-same">
+                    <input
+                      type="checkbox"
+                      checked={current.freight.same}
+                      onChange={(event) =>
+                        update({
+                          ...current,
+                          freight: {
+                            ...current.freight,
+                            same: event.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    {t(
+                      "Dimensions identiques en utilisation",
+                      "Dimensions identical in use",
+                    )}
+                  </label>
+                ) : null}
+                {!current.freight.same &&
+                  (editing || hasDistinctUseDimensions) && (
+                    <section className="physical-use-section">
+                      <h3>
+                        {t("Dimensions en utilisation", "Dimensions in use")}
+                      </h3>
+                      {editing && (
+                        <p>
+                          {t(
+                            "À renseigner uniquement si le matériel change de dimensions lorsqu’il est déployé ou utilisé.",
+                            "Enter these only when the item changes dimensions when deployed or in use.",
+                          )}
+                        </p>
+                      )}
+                      <div className="physical-grid physical-use">
+                        {[
+                          t("Largeur (L)", "Width (W)"),
+                          t("Hauteur (H)", "Height (H)"),
+                          t("Profondeur (P)", "Depth (D)"),
+                        ].map((label, index) =>
+                          editing ? (
+                            <label key={label}>
+                              {label} · mm
+                              <input
+                                aria-label={
+                                  t("Utilisation", "In use") +
+                                  " · " +
+                                  label +
+                                  " (mm)"
+                                }
+                                inputMode="decimal"
+                                value={current.freight.use[index]}
+                                onChange={(event) =>
+                                  update({
+                                    ...current,
+                                    freight: {
+                                      ...current.freight,
+                                      use: current.freight.use.map(
+                                        (value, i) =>
+                                          i === index
+                                            ? event.target.value
+                                            : value,
+                                      ) as [string, string, string],
+                                    },
+                                  })
+                                }
+                              />
+                            </label>
+                          ) : (
+                            <div key={label}>
+                              <small>{label} · mm</small>
+                              <b>{current.freight.use[index] || "—"}</b>
+                            </div>
+                          ),
+                        )}
+                      </div>
+                    </section>
+                  )}
+              </>
+            )}
+          </details>
+        )}
+        {active === "technical" && (
           <ArticleRules
             c={catalog}
             rows={rows}
@@ -1361,6 +1658,51 @@ export function ArticleDialog({
                 update: setAssistance,
                 id: item.id,
                 identity: current,
+                globalTrigger: globalEnrichmentTrigger,
+                physical: {
+                  dimensions: current.freight.transport,
+                  useDimensions: current.freight.use,
+                  same: current.freight.same,
+                  netWeightKg: draft.net_kg,
+                },
+                applyPhysical: (field, values) => {
+                  if (field === "net_weight_kg")
+                    setDraft({ ...draft, net_kg: String(values[0]) });
+                  else if (field === "dimensions_use_mm")
+                    update({
+                      ...current,
+                      freight: {
+                        ...current.freight,
+                        use: values.map(String) as [string, string, string],
+                        same: false,
+                      },
+                    });
+                  else if (field === "dimensions_mm")
+                    update({
+                      ...current,
+                      freight: {
+                        ...current.freight,
+                        transport: values.map(String) as [
+                          string,
+                          string,
+                          string,
+                        ],
+                      },
+                    });
+                  else {
+                    const index =
+                      field === "width_mm" ? 0 : field === "height_mm" ? 1 : 2;
+                    update({
+                      ...current,
+                      freight: {
+                        ...current.freight,
+                        transport: current.freight.transport.map((value, i) =>
+                          i === index ? String(values[0]) : value,
+                        ) as [string, string, string],
+                      },
+                    });
+                  }
+                },
               }}
               traces={traces}
               catalog={catalog}
@@ -1432,7 +1774,6 @@ export function ArticleDialog({
             update={updateLogistics}
             t={t}
             weight={editing ? draft.net_kg : fields(item).net_kg}
-            weigh={(net_kg) => setDraft({ ...draft, net_kg })}
             editing={editing}
             speaker={speakerDemo(item)}
             identify={() => choose(editing ? "identity" : "overview")}
@@ -1549,55 +1890,85 @@ export function ArticleDialog({
                             )}
             </small>
           )}
-          <small role="status">
-            {error ? (
-              t("Échec de l’enregistrement", "Save failed")
-            ) : invalid ? (
-              labels[invalid] +
-              " · " +
-              (invalid === "links"
-                ? linkError
-                : invalid === "logistics"
-                  ? freightMessage
-                  : invalid === "identity"
-                    ? warning
-                    : invalid === "description"
-                      ? editorialError
-                      : invalid === "technical" &&
-                          missingRequired &&
-                          demo.review === 2 &&
-                          !review
-                        ? t(
-                            "Complétez les obligations ou choisissez Brouillon",
-                            "Complete required fields or choose Draft",
-                          )
-                        : invalid === "technical"
-                          ? t(
-                              "Vérifiez les nombres, angles et bornes de fréquence",
-                              "Check numbers, angles and frequency limits",
-                            )
-                          : t(
-                              "Nombre positif ou nul attendu",
-                              "Enter a non-negative number",
-                            ))
-            ) : dirty ? (
-              review ? (
-                t(
-                  "Non enregistré · Passera à « À vérifier »",
-                  "Unsaved · Will need review",
-                )
-              ) : (
-                t("Modifications non enregistrées", "Unsaved changes")
-              )
-            ) : active === "overview" ? (
-              <span className="shortcut">
-                <kbd>{t("Échap", "Esc")}</kbd>
-                {t("Fermer", "Close")}
+          {error ? (
+            <div className="save-error" role="alert" aria-live="assertive">
+              <span>{error.message}</span>
+              {error.tab !== active && (
+                <button onClick={() => choose(error.tab)}>
+                  {t("Ouvrir", "Open")} · {labels[error.tab] ?? error.tab}
+                </button>
+              )}
+            </div>
+          ) : invalid ? (
+            <div className="save-error" role="alert" aria-live="assertive">
+              <span>
+                {labels[invalid] +
+                  " · " +
+                  (invalid === "links"
+                    ? linkError
+                    : invalid === "logistics"
+                      ? freightMessage
+                      : invalid === "identity"
+                        ? warning
+                        : invalid === "description"
+                          ? editorialError
+                          : invalid === "technical" &&
+                              missingRequired &&
+                              demo.review === 2 &&
+                              !review
+                            ? t(
+                                "Complétez les obligations ou choisissez Brouillon",
+                                "Complete required fields or choose Draft",
+                              )
+                            : invalid === "technical"
+                              ? t(
+                                  "Vérifiez les nombres, angles et bornes de fréquence",
+                                  "Check numbers, angles and frequency limits",
+                                )
+                              : t(
+                                  "Nombre positif ou nul attendu",
+                                  "Enter a non-negative number",
+                                ))}
               </span>
-            ) : (
-              <code>{current.code}</code>
-            )}
-          </small>
+              {invalid !== active && (
+                <button
+                  onClick={() => {
+                    choose(invalid);
+                    if (invalid === "technical")
+                      requestAnimationFrame(() =>
+                        document
+                          .querySelector<HTMLElement>(
+                            ".physical-specifications input[aria-invalid='true']",
+                          )
+                          ?.focus(),
+                      );
+                  }}
+                >
+                  {t("Corriger dans", "Fix in")} · {labels[invalid]}
+                </button>
+              )}
+            </div>
+          ) : dirty ? (
+            <small role="status">
+              {review
+                ? t(
+                    "Non enregistré · Passera à « À vérifier »",
+                    "Unsaved · Will need review",
+                  )
+                : t("Modifications non enregistrées", "Unsaved changes")}
+            </small>
+          ) : (
+            <small role="status">
+              {active === "overview" ? (
+                <span className="shortcut">
+                  <kbd>{t("Échap", "Esc")}</kbd>
+                  {t("Fermer", "Close")}
+                </span>
+              ) : (
+                <code>{current.code}</code>
+              )}
+            </small>
+          )}
         </div>
         <span />
         {editing ? (

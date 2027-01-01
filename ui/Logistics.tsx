@@ -19,6 +19,7 @@ import type {
   FreightConfiguration,
   FreightDemand,
 } from "../desktop/freight-calculator";
+import { formatLogisticsNumber } from "../desktop/measures";
 import {
   expandComposition,
   withProvidedAccessories,
@@ -35,7 +36,6 @@ export function Logistics({
   t,
   weightLabel,
   weight,
-  weigh,
   speaker,
   identify,
   sim,
@@ -59,7 +59,6 @@ export function Logistics({
   t: Translate;
   weightLabel: string;
   weight: string;
-  weigh: (s: string) => void;
   speaker: boolean;
   identify: () => void;
   sim: { qty: string; choice: number; advanced: boolean };
@@ -89,9 +88,7 @@ export function Logistics({
   const patch = (part: Partial<Freight>) =>
     update({ ...d, freight: { ...f, ...part } });
   const num = (n: number | null, u: string) =>
-    n === null || !Number.isFinite(n)
-      ? "—"
-      : n.toLocaleString(locale, { maximumSignificantDigits: 9 }) + " " + u;
+    formatLogisticsNumber(n, u, locale);
   const kg = decimal(weight),
     money = decimal(f.amount);
   const price = (q: number) =>
@@ -145,7 +142,7 @@ export function Logistics({
           <b>{title}</b>
           <span>{num(volume(v), "m³")}</span>
         </div>
-        {editing ? (
+        {editing && (id === "inside" || id === "usable") ? (
           <div className="freight-grid">
             {names.map((n, i) => (
               <label key={n}>
@@ -198,6 +195,46 @@ export function Logistics({
   const gross = t("Poids brut", "Gross weight"),
     net = weightLabel,
     val = t("Valeur unitaire", "Unit value");
+  const valueBlock = (
+    <details open={digital}>
+      <summary>
+        {t("Valeur et devise", "Value and currency")}
+        {!digital && " · " + price(1)}
+      </summary>
+      {editing ? (
+        <div className="freight-line controls">
+          <label>
+            {val}
+            <input
+              inputMode="decimal"
+              value={f.amount}
+              placeholder="—"
+              onChange={(ev) => patch({ amount: ev.target.value })}
+            />
+          </label>
+          <label>
+            {t("Devise", "Currency")}
+            <select
+              value={f.currency}
+              onChange={(ev) => patch({ currency: ev.target.value })}
+            >
+              {["EUR", "USD", "GBP", "CHF", "CAD"].map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+        </div>
+      ) : (
+        <b>{price(1)}</b>
+      )}
+      <small>
+        {t(
+          "Valeur indicative pour les documents · sans conversion ni certification douanière.",
+          "Reference value for documents · no conversion or customs certification.",
+        )}
+      </small>
+    </details>
+  );
   const [plan, showPlan] = React.useState(false);
   const [configId, setConfigId] = React.useState("");
   const [lineArticle, setLineArticle] = React.useState("");
@@ -570,28 +607,12 @@ export function Logistics({
                   : t("Transport", "Transport"),
               )}
             {editing && (
-              <div className="freight-line">
-                <label>
-                  {net} · kg
-                  <input
-                    id="net-weight"
-                    aria-label={net + " (kg)"}
-                    inputMode="decimal"
-                    value={weight}
-                    onChange={(ev) => weigh(ev.target.value)}
-                  />
-                </label>
-                {!split && (
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={f.same}
-                      onChange={(ev) => patch({ same: ev.target.checked })}
-                    />
-                    {t("Identique en utilisation", "Same dimensions in use")}
-                  </label>
+              <small>
+                {t(
+                  "Les caractéristiques physiques se modifient dans Technique.",
+                  "Edit physical specifications in Technical.",
                 )}
-              </div>
+              </small>
             )}
             {!split && !f.same && dims("use", t("Utilisation", "In use"))}
             {!split && (volume(f.transport) === null || kg === null) && (
@@ -1437,72 +1458,29 @@ export function Logistics({
           )}
         </>
       )}
-      <details open={digital || !calc}>
-        <summary>
-          {t("Valeur et devise", "Value and currency")}
-          {!digital && " · " + price(1)}
-        </summary>
-        {editing ? (
-          <div className="freight-line controls">
-            <label>
-              {val}
-              <input
-                inputMode="decimal"
-                value={f.amount}
-                placeholder="—"
-                onChange={(ev) => patch({ amount: ev.target.value })}
-              />
-            </label>
-            <label>
-              {t("Devise", "Currency")}
+      {accessory ? (
+        <>
+          <details open>
+            <summary>{t("Accessoire de", "Accessory of")}</summary>
+            {editing ? (
               <select
-                value={f.currency}
-                onChange={(ev) => patch({ currency: ev.target.value })}
+                aria-label={t("Article associé", "Linked item")}
+                value={f.accessoryOf}
+                onChange={(ev) => patch({ accessoryOf: ev.target.value })}
               >
-                {["EUR", "USD", "GBP", "CHF", "CAD"].map((c) => (
-                  <option key={c}>{c}</option>
+                <option value="">—</option>
+                {articles.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
                 ))}
               </select>
-            </label>
-          </div>
-        ) : (
-          <b>{price(1)}</b>
-        )}
-        <small>
-          {t(
-            "Valeur indicative pour les documents · sans conversion ni certification douanière.",
-            "Reference value for documents · no conversion or customs certification.",
-          )}
-        </small>
-        {!calc && (
-          <div className="freight-line">
-            {quantity}
-            <b>
-              {t("Total", "Total")} · {valid ? price(qty) : "—"}
-            </b>
-          </div>
-        )}
-      </details>
-      {accessory ? (
-        <details open>
-          <summary>{t("Accessoire de", "Accessory of")}</summary>
-          {editing ? (
-            <select
-              aria-label={t("Article associé", "Linked item")}
-              value={f.accessoryOf}
-              onChange={(ev) => patch({ accessoryOf: ev.target.value })}
-            >
-              <option value="">—</option>
-              {articles.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          ) : (
-            articles.find((a) => a.id === f.accessoryOf)?.name || "—"
-          )}
-        </details>
+            ) : (
+              articles.find((a) => a.id === f.accessoryOf)?.name || "—"
+            )}
+          </details>
+          {valueBlock}
+        </>
       ) : (
         <details>
           <summary>
@@ -1610,6 +1588,7 @@ export function Logistics({
               {f.source}
             </p>
           )}
+          {valueBlock}
         </details>
       )}
     </div>

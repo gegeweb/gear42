@@ -53,6 +53,10 @@ async function run() {
       .getByText("12 kg", { exact: true })
       .first()
       .waitFor();
+    await sheet
+      .frameLocator("iframe")
+      .getByText("Dimensions (L × H × P)", { exact: true })
+      .waitFor();
     const path = join(root, "sheet.pdf");
     const destination = (file) =>
       app.evaluate(({ dialog }, file) => {
@@ -82,9 +86,11 @@ async function run() {
         .waitFor({ timeout: 12000 });
       const data = readFileSync(path);
       assert.equal(data.subarray(0, 5).toString(), "%PDF-");
-      if (process.env.GEAR42_PREVIEW)
+      const output =
+        process.env.GEAR42_RECIPE_EXPORTS || process.env.GEAR42_PREVIEW;
+      if (output)
         require("node:fs").writeFileSync(
-          join(process.env.GEAR42_PREVIEW, "gear42-" + lang + ".pdf"),
+          join(output, "gear42-" + lang + ".pdf"),
           data,
         );
     }
@@ -117,7 +123,7 @@ async function run() {
       .waitFor();
     await click(sheet, "Accepter dans le brouillon");
     await text.fill("SPL maximal : 126 dB SPL");
-    await click(sheet, "Comparer avec une autre source");
+    await click(sheet, "Extraire localement dans le brouillon");
     await source.fill("Source B");
     await text.fill("SPL maximal : 129 dB SPL");
     const first = sheet

@@ -38,6 +38,7 @@ function App() {
     [mode, modal] = useState(""),
     [about, show] = useState(false),
     [appVersion, setAppVersion] = useState(""),
+    [qualificationMode, setQualificationMode] = useState(false),
     [language, lang] = useState("fr");
   const [copy, setCopy] = useState<Snapshot["articles"][number]>();
   const [checked, check] = useState<string[]>([]);
@@ -160,6 +161,7 @@ function App() {
     api.list().then(list);
     api.onAbout(() => show(true));
     api.appVersion().then(setAppVersion);
+    api.qualificationMode().then(setQualificationMode);
   }, []);
   useEffect(() => {
     document.documentElement.lang = en ? "en" : "fr";
@@ -221,6 +223,11 @@ function App() {
     <main className={theme}>
       <header>
         {logo}
+        {qualificationMode && (
+          <strong className="qualification-badge" role="status">
+            {t("MODE QUALIFICATION", "QUALIFICATION MODE")}
+          </strong>
+        )}
         <select
           aria-label={t("Catalogue", "Catalog")}
           value={c?.id ?? ""}

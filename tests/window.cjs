@@ -1,4 +1,4 @@
-const { launchElectron } = require("./electron-launch.cjs");
+const { launchElectron, catalogRoot } = require("./electron-launch.cjs");
 const { mkdtempSync, rmSync } = require("node:fs");
 const root = mkdtempSync(
   require("node:path").join(require("node:os").tmpdir(), "gear42-ui-"),
@@ -153,6 +153,7 @@ async function test() {
     const expand = (text) =>
       w.locator("summary").filter({ hasText: text }).click();
     await field("Modèle").fill("X12");
+    await field("Référence fabricant (SKU)").fill("FIXTURE-X12");
     await w.locator("dialog").getByText("L-Acoustics X12").waitFor();
     await w.getByTitle("Régénérer le code").click();
     assert.equal(await field("Code article").inputValue(), "LA-X12-000001");
@@ -286,11 +287,12 @@ async function test() {
       true,
     );
     await field("Code douanier").fill("001234");
-    await field("Poids net (kg)").fill("0");
+    await tab("Technique");
+    await field("Poids net (kg)").fill("12");
     await tab("Présentation");
     await click("Aperçu public");
-    await w.locator(".report").getByText(/0 kg/).waitFor();
-    await tab("Logistique");
+    await w.locator(".report").getByText(/12 kg/).waitFor();
+    await tab("Technique");
     await field("Poids net (kg)").fill("");
     await tab("Présentation");
     await click("Aperçu public");
@@ -372,13 +374,14 @@ async function test() {
     await w
       .getByRole("textbox", { name: "Description détaillée" })
       .fill("Test description");
-    await tab("Logistique");
+    await tab("Technique");
     await field("Poids net (kg)").fill("-1");
     assert.equal(
       await w.getByRole("button", { name: "Enregistrer" }).isDisabled(),
       true,
     );
     await field("Poids net (kg)").fill("12,5");
+    await tab("Logistique");
     await expand("Origine et douane");
     await field("Pays d’origine").selectOption("FR");
     await field("Code douanier").fill("001234");
@@ -399,8 +402,7 @@ async function test() {
       .getByLabel("Catalogue", { exact: true })
       .inputValue();
     const path = require("node:path").join(
-      root,
-      "catalogs",
+      catalogRoot(root),
       catalogId,
       "catalog.sqlite",
     );
@@ -414,7 +416,10 @@ async function test() {
       const before = versions.all();
       await w.getByRole("button", { name: "Enregistrer", exact: true }).click();
       await w
-        .getByText("Échec de l’enregistrement", { exact: true })
+        .getByRole("alert")
+        .filter({
+          hasText: "Erreur de persistance ou erreur technique inattendue",
+        })
         .waitFor({ timeout: 8000 });
       assert.equal(await field("Code article").inputValue(), "ENC-42");
       assert.equal(await field("Désignation").inputValue(), "Test 42");
@@ -427,12 +432,14 @@ async function test() {
     await tab("Logistique");
     await w.getByText("12,5 kg").waitFor();
     await click("Modifier");
+    await tab("Technique");
     await field("Poids net (kg)").fill("2");
     w.once("dialog", (d) => d.dismiss());
     await click("Annuler");
     assert.equal(await field("Poids net (kg)").inputValue(), "2");
     w.once("dialog", (d) => d.accept());
     await click("Annuler");
+    await tab("Logistique");
     await w.getByText("12,5 kg").waitFor();
     await click("Fermer");
     await click("EN");
@@ -518,17 +525,20 @@ async function test() {
       await w.getByRole("button", { name: "Save", exact: true }).isDisabled(),
       true,
     );
-    await field("No brand reason").selectOption("none");
-    await field("No SKU reason").selectOption("none");
+    await w
+      .locator("dialog")
+      .getByRole("combobox", { name: "Brand", exact: true })
+      .selectOption({ index: 1 });
+    await field("Manufacturer reference (SKU)").fill("FIXTURE-BASS42");
     await tab("Logistics");
+    await expand("Origin and customs");
     await field("Unit value").fill("-1");
     assert.equal(
       await w.getByRole("button", { name: "Save", exact: true }).isDisabled(),
       true,
     );
     await field("Unit value").fill("42.50");
-    await field("Quantity").fill("2");
-    await w.getByText(/85.00/).waitFor();
+    assert.equal(await field("Quantity").count(), 0);
     await preview("licence");
     await click("Save");
     await w.getByText(/Intangible · no dimensions/).waitFor();
@@ -536,6 +546,7 @@ async function test() {
     await click("Close");
     await click("View");
     await tab("Logistics");
+    await expand("Origin and customs");
     await w.getByText(/42.50/).first().waitFor();
     await click("Close");
     await click("About");
@@ -716,7 +727,7 @@ async function test() {
     await click("Close");
     await click("View");
     await click("Edit");
-    await tab("Logistics");
+    await tab("Technical");
     await field("Net weight (kg)").fill("13.75");
     await catalog.locator("select").first().selectOption({ label: "B" });
     await catalog
@@ -724,6 +735,7 @@ async function test() {
       .getByText(/L-Acoustics/)
       .waitFor();
     await click("Save");
+    await tab("Logistics");
     await w.getByText("13.75 kg", { exact: true }).first().waitFor();
     await click("Close");
     await click("Enceintes");
@@ -799,7 +811,7 @@ async function test() {
       .waitFor();
     await click("Close history");
     await click("Edit");
-    await tab("Logistics");
+    await tab("Technical");
     await field("Net weight (kg)").fill("11.25");
     await catalog.getByRole("button", { name: "Directories" }).click();
     const registry = catalog.locator(".registry");
@@ -814,6 +826,7 @@ async function test() {
     await click("Merge into draft");
     assert.equal(await field("Net weight (kg)").inputValue(), "11.25");
     await click("Save");
+    await tab("Logistics");
     await w.getByText("11.25 kg", { exact: true }).first().waitFor();
     await click("Close");
     console.log("Electron UI OK");

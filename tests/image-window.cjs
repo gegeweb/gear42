@@ -1,4 +1,4 @@
-const { launchElectron } = require("./electron-launch.cjs");
+const { launchElectron, catalogRoot } = require("./electron-launch.cjs");
 const assert = require("node:assert/strict");
 const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
 const { join } = require("node:path");
@@ -6,7 +6,7 @@ async function run() {
   const root = mkdtempSync(join(require("node:os").tmpdir(), "gear42-pdf-"));
   const { SQLite } = require("../dist/desktop/sqlite"),
     { Service } = require("../dist/desktop/service");
-  const repo = new SQLite(join(root, "catalogs"));
+  const repo = new SQLite(catalogRoot(root));
   const service = new Service(repo),
     c = service.create("Test PDF"),
     a = c.articles[0],

@@ -161,3 +161,46 @@ test("facets combine with descendants, primary-only, sort and search results", (
   );
   assert.deepEqual(ids({ keyword: tag }, [{ id: a.id, fields: ["name"] }]), []);
 });
+test("parent-family assignments survive child creation and parent filters include both levels", (t) => {
+  const { c, repo, service, update } = fixture(t),
+    [a, b] = c.articles;
+  const addFamily = (name, parent = "") => {
+    const current = repo.read();
+    const next = service.manage({
+      catalog: c.id,
+      section: "family",
+      token: current.token,
+      entry: {
+        id: "",
+        name,
+        en: name,
+        short: "",
+        parent,
+        position: current.directory.family.length,
+        visibility: "internal",
+        system: "",
+        kind: "other",
+        officialDomain: "",
+      },
+    });
+    return next.directory.family.find((family) => family.name === name).id;
+  };
+  const parent = addFamily("Fixture audio");
+  update(a, { family: parent });
+  const child = addFamily("Fixture passive", parent);
+  update(b, { family: child });
+  const current = repo.read(),
+    tree = branch(current.directory.family, parent),
+    ids = filterItems(current, emptyFilters, tree, false).map(
+      (item) => item.id,
+    );
+  assert.equal(
+    current.articles.find((item) => item.id === a.id).family_id,
+    parent,
+  );
+  assert.equal(
+    current.articles.find((item) => item.id === b.id).family_id,
+    child,
+  );
+  assert.deepEqual(ids.sort(), [a.id, b.id].sort());
+});

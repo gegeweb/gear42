@@ -916,9 +916,11 @@ export function save(
         const created = decision.createdProperty === true;
         const action = created
           ? "create"
-          : decision.action === "accept"
-            ? "map"
-            : decision.action;
+          : decision.physicalField
+            ? decision.action
+            : decision.action === "accept"
+              ? "map"
+              : decision.action;
         db.prepare(
           "INSERT INTO enrichment_discovery_decision VALUES(?,?,?,?,?,?,?,?,?)",
         ).run(
@@ -928,7 +930,10 @@ export function save(
           decision.property || null,
           created ? decision.property : null,
           decision.date,
-          JSON.stringify({ value: decision.value }),
+          JSON.stringify({
+            value: decision.value,
+            physicalField: decision.physicalField,
+          }),
           ["accept", "correct"].includes(decision.action)
             ? after.revision
             : null,

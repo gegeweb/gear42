@@ -788,6 +788,7 @@ export type Bridge = {
   backupCatalog: () => Promise<string | undefined>;
   restoreCatalog: () => Promise<WindowState | undefined>;
   appVersion: () => Promise<string>;
+  qualificationMode: () => Promise<boolean>;
   enrichmentCredentialStatus: () => Promise<{
     available: boolean;
     langsearch: boolean;
@@ -806,8 +807,19 @@ export type Bridge = {
     articleId: string;
     expectedRevision: number;
     propertyIds: string[];
+    searchId?: string;
+    selectedSourceIds?: number[];
+    localSources?: import("./enrichment").LocalEnrichmentSource[];
     forceRefresh?: boolean;
   }) => Promise<import("./enrichment").StoredPreviewResult>;
+  enrichmentSources: (request: {
+    requestId: string;
+    articleId: string;
+    expectedRevision: number;
+    propertyIds: string[];
+    scope: "official" | "expanded";
+    priorSearchId?: string;
+  }) => Promise<import("./enrichment").EnrichmentSourcesResult>;
   openEnrichmentSource: (url: string) => Promise<boolean>;
   cancelEnrichment: (requestId: string) => Promise<boolean>;
   enrichmentModel: () => Promise<

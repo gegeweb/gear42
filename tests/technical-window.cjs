@@ -1,4 +1,5 @@
-const { launchElectron } = require("./electron-launch.cjs");
+const { launchElectron, catalogRoot } = require("./electron-launch.cjs");
+const assert = require("node:assert/strict");
 const { mkdtempSync, rmSync } = require("node:fs");
 const root = mkdtempSync(
   require("node:path").join(require("node:os").tmpdir(), "gear42-tech-"),
@@ -8,7 +9,7 @@ function enrich() {
     { Service } = require("../dist/desktop/service");
   const { emptyDefinition } = require("../dist/desktop/dictionary"),
     { makeRow, copyRow } = require("../dist/desktop/answers");
-  const repo = new SQLite(require("node:path").join(root, "catalogs"));
+  const repo = new SQLite(catalogRoot(root));
   try {
     const service = new Service(repo),
       c = service.open(repo.list()[0].id);
@@ -33,6 +34,7 @@ function enrich() {
     other.cells[0].text = "12";
     service.update(a.id, {
       ...a,
+      net_kg: 10.45,
       answers: [...a.answers, row, other],
       nomenclature: {
         token: catalog.token,
@@ -89,12 +91,37 @@ async function run(en) {
     const sheet = await pending;
     sheet.setDefaultTimeout(5000);
     const tab = (name) => sheet.getByRole("tab", { name, exact: true }).click();
+    const state = await sheet.evaluate(() => window.gear.current());
+    const article = state.catalog.articles.find(
+      (item) => item.id === state.article,
+    );
+    assert.ok(article);
+    const overview = sheet.locator(".summary");
+    if (article.net_kg !== null)
+      await overview
+        .getByText(
+          Number(article.net_kg).toLocaleString(en ? "en" : "fr", {
+            maximumSignificantDigits: 15,
+          }) + " kg",
+          { exact: true },
+        )
+        .waitFor();
     await sheet
       .getByText(en ? "127 dB SPL" : "129 dB SPL", { exact: true })
       .first()
       .waitFor();
     await tab(en ? "Technical" : "Technique");
     await click(sheet, en ? "Edit" : "Modifier");
+    await sheet
+      .getByLabel(en ? "Width (W) (mm)" : "Largeur (L) (mm)")
+      .waitFor();
+    await sheet
+      .getByLabel(en ? "Height (H) (mm)" : "Hauteur (H) (mm)")
+      .waitFor();
+    await sheet
+      .getByLabel(en ? "Depth (D) (mm)" : "Profondeur (P) (mm)")
+      .waitFor();
+    await sheet.getByLabel(en ? "Net weight (kg)" : "Poids net (kg)").waitFor();
     await sheet
       .getByLabel(en ? "Maximum SPL (dB SPL)" : "SPL maximal (dB SPL)")
       .fill(en ? "128" : "127");
@@ -108,6 +135,20 @@ async function run(en) {
     );
     await insert.selectOption({ label: en ? "Maximum SPL" : "SPL maximal" });
     if (en) await insert.selectOption({ label: "Outputs · Sum" });
+
+    await tab(en ? "Logistics" : "Logistique");
+    await sheet
+      .getByText(
+        en
+          ? "Edit physical specifications in Technical."
+          : "Les caractéristiques physiques se modifient dans Technique.",
+      )
+      .waitFor();
+    if (
+      await sheet.getByLabel(en ? "Net weight (kg)" : "Poids net (kg)").count()
+    )
+      throw Error("Net weight has a duplicate Logistics editor");
+    await tab(en ? "Presentation" : "Présentation");
 
     if (en) await click(sheet, "Confirm");
     await click(sheet, en ? "Public preview" : "Aperçu public");

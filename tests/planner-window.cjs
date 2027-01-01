@@ -1,4 +1,4 @@
-const { launchElectron } = require("./electron-launch.cjs");
+const { launchElectron, catalogRoot } = require("./electron-launch.cjs");
 const assert = require("node:assert/strict");
 const { mkdtempSync, rmSync } = require("node:fs");
 const { join } = require("node:path");
@@ -12,7 +12,7 @@ async function run() {
     timeout: 12000,
   });
   const repo = new (require("../dist/desktop/sqlite").SQLite)(
-    join(root, "catalogs"),
+    catalogRoot(root),
   );
   const service = new (require("../dist/desktop/service").Service)(repo);
   try {

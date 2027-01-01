@@ -17,6 +17,9 @@ function setup(t) {
     service = new Service(repo),
     c = service.create("Rules");
   const db = new DatabaseSync(join(root, c.id, "catalog.sqlite"));
+  db.prepare("UPDATE article SET sku_reason=NULL WHERE id=?").run(
+    c.articles[0].id,
+  );
   t.after(() => {
     db.close();
     repo.close();
@@ -101,7 +104,7 @@ test("per-setting inheritance, false and zero, compatible units and secondary is
     row,
   } = setup(t);
   const unit = c.directory.units.find((u) => u.symbol === "kΩ").id;
-  rule(parent, imp, "override", { position: 7, kpi: true });
+  rule(parent, imp, "add", { position: 7, kpi: true });
   rule(child, imp, "override", { unit });
   assert.equal(row().origins.unit, child);
   assert.equal(row().origins.kpi, parent);
@@ -142,6 +145,89 @@ test("per-setting inheritance, false and zero, compatible units and secondary is
     db.prepare("SELECT count(*) n FROM article_impedance").get().n,
     1,
   );
+});
+test("audio impedance applicability follows family rules, explicit exclusions and preserves existing evidence", (t) => {
+  const { c, db, service, read, item, rule, save } = setup(t);
+  const addFamily = (name, parent = "") => {
+    const current = read();
+    const next = service.manage({
+      section: "family",
+      catalog: c.id,
+      token: current.token,
+      entry: {
+        id: "",
+        name,
+        en: name,
+        short: "",
+        parent,
+        position: current.directory.family.length,
+        visibility: "internal",
+        system: "",
+        kind: "other",
+        officialDomain: "",
+      },
+    });
+    return next.directory.family.find((family) => family.name === name).id;
+  };
+  const audio = addFamily("Fixture audio"),
+    amplification = addFamily("Amplification audio", audio),
+    passive = addFamily("Enceintes passives", audio),
+    transducers = addFamily("Haut-parleurs", audio),
+    consoles = addFamily("Consoles de mixage", audio),
+    activeException = addFamily("Enceintes actives", passive),
+    lighting = addFamily("Éclairage"),
+    structures = addFamily("Structures"),
+    packaging = addFamily("Conditionnements");
+  const source = item();
+  db.prepare(
+    "INSERT INTO impedance_control VALUES(?,?) ON CONFLICT(article_id) DO UPDATE SET metadata=excluded.metadata",
+  ).run(
+    source.id,
+    JSON.stringify({
+      verification: "verified",
+      origin: "manufacturer",
+      method: "manual",
+    }),
+  );
+  rule(amplification, imp, "add", { requirement: "optional" });
+  rule(passive, imp, "add", { requirement: "optional" });
+  rule(transducers, imp, "add", { requirement: "optional" });
+  rule(activeException, imp, "exclude");
+  const effective = (family) =>
+    resolveRules(read().directory, item(), family).find(
+      (row) => row.property.id === imp,
+    );
+  for (const family of [amplification, passive, transducers])
+    assert.equal(effective(family).state, "active");
+  for (const family of [audio, consoles, lighting, structures, packaging])
+    assert.equal(
+      effective(family).state,
+      "outside",
+      read().directory.family.find((entry) => entry.id === family).name,
+    );
+  assert.equal(effective(activeException).state, "excluded");
+  const before = item();
+  save({ family: passive });
+  const after = item();
+  assert.equal(after.impedance, before.impedance);
+  assert.deepEqual(after.impedanceInput, before.impedanceInput);
+  assert.deepEqual(after.impedanceMeta, before.impedanceMeta);
+  assert.equal(
+    db
+      .prepare("SELECT count(*) n FROM article_impedance WHERE article_id=?")
+      .get(after.id).n,
+    1,
+  );
+});
+
+test("impedance remains family-scoped and absent from unrelated families", (t) => {
+  const { child, target, rule, row } = setup(t);
+  assert.equal(row(imp, target).state, "outside");
+  assert.equal(row(imp, target).count, 1);
+  rule(child, imp, "add");
+  assert.equal(row(imp, child).state, "active");
+  assert.equal(row(imp, target).state, "outside");
+  assert.equal(row(imp, target).count, 1);
 });
 test("preview, suspended overrides, reactivation and no value loss on round trip", (t) => {
   const {
@@ -237,6 +323,7 @@ test("direct addition survives reclassification, inherited exclusions need reins
 });
 test("required, not applicable, weakened requirement and atomic stale or invalid changes", (t) => {
   const { rule, target, child, define, save, item, read, row } = setup(t);
+  rule(child, imp, "add");
   const id = define("Coverage");
   const token = read().token;
   rule(target, id, "add", { requirement: "required" });

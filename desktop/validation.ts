@@ -2,6 +2,31 @@ import type { Identification, Details } from "./service";
 import type { Physical } from "./history";
 import { validLink } from "./presentation";
 
+export type IdentificationMode =
+  "manufacturer" | "generic" | "internal" | "unknown" | "ambiguous";
+
+export function identificationMode(
+  d: Pick<Identification, "brandId" | "brandReason" | "skuReason">,
+  has: (key: string) => boolean,
+): IdentificationMode {
+  if (d.brandId) return "manufacturer";
+  const systemKey = (key: "generic" | "internal") =>
+    key === "internal" ? "in_house" : "generic";
+  const marked = (["generic", "internal"] as const).filter((key) =>
+    has(systemKey(key)),
+  );
+  const reasons = [d.brandReason, d.skuReason].filter(
+    (reason): reason is "generic" | "internal" =>
+      (reason === "generic" || reason === "internal") && has(systemKey(reason)),
+  );
+  const explicit = [...new Set(reasons)];
+  if (explicit.length === 1) return explicit[0];
+  if (explicit.length > 1) return "ambiguous";
+  if (marked.length === 1) return marked[0];
+  if (marked.length > 1) return "ambiguous";
+  return "unknown";
+}
+
 export function validSymbol(
   s: Identification["symbols"][number],
   reference: string,
@@ -75,12 +100,19 @@ export function checkInput(
   );
   if (!Number.isFinite(volume) || volume <= 0) throw Error("Invalid volume");
   if (validating) {
-    if ((!d.brandId && !d.brandReason) || (!d.sku.trim() && !d.skuReason))
+    const mode = identificationMode(d, has);
+    if (
+      mode === "unknown" ||
+      mode === "ambiguous" ||
+      (mode === "manufacturer" && !d.sku.trim())
+    )
       throw Error("Missing identity");
     if (
-      d.kind !== 4 &&
-      !split &&
-      (data.net_kg === null || p.dimensions.includes(null))
+      d.kind === 0 &&
+      (data.net_kg === null ||
+        !Number.isFinite(data.net_kg) ||
+        data.net_kg <= 0 ||
+        p.dimensions.some((dimension) => dimension === null || dimension <= 0))
     )
       throw Error("Missing physical measurements");
   }

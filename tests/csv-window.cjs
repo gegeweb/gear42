@@ -1,6 +1,12 @@
 const { launchElectron } = require("./electron-launch.cjs");
 const assert = require("node:assert/strict");
-const { mkdtempSync, readFileSync, rmSync, existsSync } = require("node:fs");
+const {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  existsSync,
+  mkdirSync,
+} = require("node:fs");
 const { join } = require("node:path");
 const { tmpdir } = require("node:os");
 const { parseCsv, writeCsv } = require("../dist/desktop/catalog-csv");
@@ -33,6 +39,47 @@ async function run() {
       page.setDefaultTimeout(6000);
       page.on("dialog", (dialog) => dialog.accept());
       assert.notEqual(page, mainPage);
+      const nativeWindow = await app.evaluate(({ BrowserWindow }) => {
+        const child = BrowserWindow.getAllWindows().find((window) =>
+          window.webContents.getURL().includes("#exchange"),
+        );
+        if (!child) throw new Error("Exchange window was not found");
+        return {
+          title: child.getTitle(),
+          resizable: child.isResizable(),
+        };
+      });
+      assert.equal(nativeWindow.title, "Échanges de données — Gear42");
+      assert.equal(nativeWindow.resizable, true);
+      const exchangeDialog = page.locator(".catalog-csv");
+      await exchangeDialog.waitFor();
+      const previewDir = process.env.GEAR42_PREVIEW;
+      if (previewDir) {
+        mkdirSync(previewDir, { recursive: true });
+        await page.screenshot({
+          path: join(previewDir, "exchange-csv-fr-dark.png"),
+        });
+      }
+      const initialWidth = await exchangeDialog.evaluate((element) => ({
+        dialog: element.getBoundingClientRect().width,
+        viewport: window.innerWidth,
+      }));
+      assert.ok(initialWidth.dialog > initialWidth.viewport * 0.85);
+      await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()
+          .find((window) => window.webContents.getURL().includes("#exchange"))
+          ?.setSize(960, 720);
+      });
+      const narrowWidth = await exchangeDialog.evaluate((element) => ({
+        dialog: element.getBoundingClientRect().width,
+        viewport: window.innerWidth,
+      }));
+      assert.ok(narrowWidth.dialog > narrowWidth.viewport * 0.85);
+      if (previewDir) {
+        await page.screenshot({
+          path: join(previewDir, "exchange-csv-fr-dark-resized.png"),
+        });
+      }
     }
     async function closeExchange() {
       const exchangePage = page;

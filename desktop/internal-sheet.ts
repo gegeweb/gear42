@@ -329,6 +329,29 @@ export function internalSheet(
         " kg",
     });
   }
+  if (d.kind !== 4 && a.physical?.dimensions.some((value) => value !== null)) {
+    const unit = d.kind === 2 ? "cm" : "mm";
+    specs.unshift({
+      property: "physical_dimensions",
+      id: "physical_dimensions",
+      cells: [],
+      name: t("Dimensions (L × H × P)", "Dimensions (W × H × D)"),
+      group: "",
+      kpi: false,
+      text:
+        a.physical.dimensions
+          .map((value) =>
+            value === null
+              ? "—"
+              : (d.kind === 2 ? value / 10 : value).toLocaleString(lang, {
+                  maximumSignificantDigits: 12,
+                }),
+          )
+          .join(" × ") +
+        " " +
+        unit,
+    });
+  }
   const visible = summary ? specs.filter((r) => r.kpi).slice(0, 4) : specs;
   const checks: string[] = [];
   if (pub)

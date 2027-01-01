@@ -176,6 +176,61 @@
 .proof summary {
   cursor: pointer;
 }
+.enrichment-workspace[open] {
+  position: fixed;
+  z-index: 20;
+  inset: 20px;
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: calc(100vh - 40px);
+  margin: 0;
+  padding: 18px 22px 24px;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--work);
+  box-shadow:
+    0 0 0 100vmax #0009,
+    0 24px 80px #0008;
+}
+.enrichment-workspace > summary {
+  position: sticky;
+  z-index: 2;
+  top: -18px;
+  margin: -18px -22px 12px;
+  padding: 17px 72px 15px 22px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--rule);
+  font-size: 19px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.enrichment-workspace > summary::marker {
+  content: "";
+}
+.enrichment-workspace .enrichment-workspace-close {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  float: right;
+  margin-top: -57px;
+}
+.enrichment-workspace .document-enrichment {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 620px) {
+  .enrichment-workspace[open] {
+    inset: 6px;
+    max-height: calc(100vh - 12px);
+    padding: 14px;
+  }
+  .enrichment-workspace > summary {
+    top: -14px;
+    margin: -14px -14px 10px;
+    padding-left: 14px;
+  }
+}
 .proof fieldset {
   border: 0;
   display: grid;
@@ -194,7 +249,7 @@
 }
 .assist section {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   margin: 12px 0;
   padding: 14px;
@@ -203,10 +258,105 @@
   border-radius: 8px;
   overflow-wrap: anywhere;
 }
+.assist .document-enrichment > * {
+  min-width: 0;
+}
+.assist .document-enrichment > :is(h3, p, div, button) {
+  grid-column: 1 / -1;
+}
+.assist .document-enrichment > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  align-items: start;
+  gap: 8px 16px;
+}
 .assist section label {
   display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: 4px;
   margin-bottom: 6px;
+}
+.assist section label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.assist section label:has(input[type="checkbox"]) > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+.assist section label:has(input[type="checkbox"]) input[type="checkbox"] {
+  margin: 0;
+}
+.assist .document-enrichment > button {
+  justify-self: start;
+  width: auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.assist .document-enrichment > div.enrichment-source-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+.assist .enrichment-source-stage > h4,
+.assist .enrichment-source-stage > p {
+  margin: 0;
+}
+.assist .enrichment-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 14px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+}
+.assist .enrichment-source > label {
+  grid-column: 1;
+  margin: 0;
+}
+.assist .enrichment-source > label span {
+  display: grid;
+  gap: 4px;
+}
+.assist .enrichment-source strong {
+  font-size: 1rem;
+}
+.assist .enrichment-source small {
+  color: var(--muted);
+}
+.assist .enrichment-source-url {
+  overflow-wrap: anywhere;
+}
+.assist .enrichment-source > button {
+  grid-column: 2;
+  grid-row: 1;
+}
+.assist .enrichment-source > p {
+  grid-column: 1 / -1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.assist .enrichment-source-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.assist section input[type="checkbox"] {
+  width: auto;
+  min-width: 0;
+  flex: 0 0 16px;
+  accent-color: var(--accent);
+  margin: 3px 0 0;
 }
 .assist button {
   margin: 4px 4px 4px 0;

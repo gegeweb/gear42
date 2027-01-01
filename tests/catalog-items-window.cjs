@@ -19,6 +19,7 @@ async function test() {
     await click("Enceintes");
     await click("+ Article");
     const form = w.locator(".new-item");
+    assert.equal(await form.getByLabel("Nature").inputValue(), "0");
     await form.getByLabel("Désignation française").fill("Essai");
     const code = form.locator(".item-code input");
     assert.equal(await code.inputValue(), "000003");
@@ -219,6 +220,13 @@ async function test() {
     await sheet.getByLabel(/Conserver comme secondaire/).check();
     await action("Enregistrer");
     await sheet.getByRole("tab", { name: "Technique" }).click();
+    const historicalImpedance = sheet
+      .locator(".tech-group")
+      .filter({ hasText: "Exceptions" })
+      .locator(".answer-property")
+      .filter({ hasText: "Impédance" });
+    await historicalImpedance.waitFor();
+    assert.match(await historicalImpedance.innerText(), /0,012\s*Ω/);
     await sheet.locator("summary").filter({ hasText: "Nomenclature" }).click();
     await sheet.getByRole("button", { name: "Exceptions uniquement" }).click();
     await sheet

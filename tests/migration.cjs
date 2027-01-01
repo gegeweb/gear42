@@ -30,7 +30,7 @@ function removeEnrichmentSchema(db) {
     ALTER TABLE brand DROP COLUMN official_domain`);
 }
 
-test("v14 upgrades additively to v15 without changing enrichment history", (t) => {
+test("v14 upgrades additively to v16 without changing enrichment history", (t) => {
   const root = mkdtempSync(join(tmpdir(), "gear42-v14-"));
   const repo = new SQLite(root),
     service = new Service(repo);
@@ -38,7 +38,7 @@ test("v14 upgrades additively to v15 without changing enrichment history", (t) =
     repo.close();
     rmSync(root, { recursive: true, force: true });
   });
-  const created = service.create("Migration 14 → 15"),
+  const created = service.create("Migration 14 → 16"),
     id = created.id,
     path = join(root, id, "catalog.sqlite");
   repo.close();
@@ -63,12 +63,84 @@ test("v14 upgrades additively to v15 without changing enrichment history", (t) =
   service.open(id);
   const check = new DatabaseSync(path, { readOnly: true });
   try {
-    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 15);
+    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 16);
     for (const [table, rows] of Object.entries(before))
       assert.deepEqual(
         check.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all(),
         rows,
       );
+    assert.deepEqual(check.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    check.close();
+  }
+});
+
+test("v15 removes only global impedance applicability and retains values and scoped exceptions", (t) => {
+  const { repo, service, id, path } = setup(t, 2);
+  const created = service.create("Scoped impedance migration");
+  const article = created.articles[0];
+  const populated = service.update(article.id, {
+    ...article,
+    impedance: 8,
+    impedanceInput: {
+      text: "8",
+      unitId: created.directory.units.find((unit) => unit.code === "ohm").id,
+    },
+    impedanceMeta: {
+      origin: "manufacturer",
+      method: "manual",
+      verification: "verified",
+    },
+  }).articles[0];
+  const db = new DatabaseSync(join(repo.root, created.id, "catalog.sqlite"));
+  const global = randomUUID(),
+    scoped = randomUUID();
+  db.prepare("INSERT INTO property_rule VALUES(?,?,NULL,NULL,'add')").run(
+    global,
+    "270947b8-8798-45d2-8d55-12507d8fe2fa",
+  );
+  db.prepare(
+    "INSERT INTO rule_setting(rule_id,property_id,version,setting,requirement) VALUES(?,?,1,'requirement','optional')",
+  ).run(global, "270947b8-8798-45d2-8d55-12507d8fe2fa");
+  db.prepare("INSERT INTO property_rule VALUES(?,?,NULL,?,'exclude')").run(
+    scoped,
+    "270947b8-8798-45d2-8d55-12507d8fe2fa",
+    article.id,
+  );
+  db.exec("PRAGMA user_version=15");
+  db.close();
+  repo.close();
+  service.open(created.id);
+  const check = new DatabaseSync(
+    join(repo.root, created.id, "catalog.sqlite"),
+    { readOnly: true },
+  );
+  try {
+    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 16);
+    assert.equal(
+      check
+        .prepare("SELECT count(*) n FROM property_rule WHERE id=?")
+        .get(global).n,
+      0,
+    );
+    assert.equal(
+      check
+        .prepare("SELECT count(*) n FROM rule_setting WHERE rule_id=?")
+        .get(global).n,
+      0,
+    );
+    assert.equal(
+      check.prepare("SELECT mode FROM property_rule WHERE id=?").get(scoped)
+        .mode,
+      "exclude",
+    );
+    const restored = repo
+      .read()
+      .articles.find((entry) => entry.id === article.id);
+    assert.equal(restored.impedance, 8);
+    assert.deepEqual(restored.impedanceInput, populated.impedanceInput);
+    assert.deepEqual(restored.impedanceMeta, populated.impedanceMeta);
+    assert.equal(repo.history(article.id).length, populated.revision);
     assert.deepEqual(check.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     check.close();
@@ -144,7 +216,7 @@ for (const v of [1, 2])
 for (const [name, sql] of [
   ["collision", "UPDATE article SET code='É' WHERE code='02'"],
   ["cycle", "UPDATE family SET parent_id=id"],
-  ["unsupported", "PRAGMA user_version=16"],
+  ["unsupported", "PRAGMA user_version=17"],
   [
     "broken link",
     "PRAGMA foreign_keys=OFF;UPDATE article SET family_id='absent'",
@@ -318,7 +390,7 @@ for (const impedance of [8.125, 0, null])
       assert.equal(repo.history(after.id).length, 1);
       const db = new DatabaseSync(path, { readOnly: true });
       try {
-        assert.equal(db.prepare("PRAGMA user_version").get().user_version, 15);
+        assert.equal(db.prepare("PRAGMA user_version").get().user_version, 16);
         assert.equal(
           db.prepare("SELECT changes FROM article_revision").get().changes,
           changes,
@@ -467,7 +539,7 @@ for (const v of [4, 5, 6, 7, 8, 9])
     repo.close();
     const saved = new DatabaseSync(path, { readOnly: true });
     try {
-      assert.equal(saved.prepare("PRAGMA user_version").get().user_version, 15);
+      assert.equal(saved.prepare("PRAGMA user_version").get().user_version, 16);
       assert.deepEqual(
         saved.prepare("SELECT * FROM article_impedance").get(),
         original,
@@ -524,7 +596,7 @@ test("interrupted process after atomic replacement leaves a protected catalog an
   );
 });
 
-test("v10 upgrades atomically to v15 without changing catalog data", (t) => {
+test("v10 upgrades atomically to v16 without changing catalog data", (t) => {
   const root = mkdtempSync(join(tmpdir(), "gear42-v10-"));
   const repo = new SQLite(root),
     service = new Service(repo);
@@ -555,7 +627,7 @@ test("v10 upgrades atomically to v15 without changing catalog data", (t) => {
   assert.deepEqual(migrated.articles, created.articles);
   const check = new DatabaseSync(path, { readOnly: true });
   try {
-    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 15);
+    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 16);
     assert.deepEqual(
       check.prepare("SELECT * FROM article ORDER BY id").all(),
       prior.articles,
@@ -577,7 +649,7 @@ test("v10 upgrades atomically to v15 without changing catalog data", (t) => {
   }
 });
 
-test("v11 upgrades to v15 without changing associations or article revisions", (t) => {
+test("v11 upgrades to v16 without changing associations or article revisions", (t) => {
   const root = mkdtempSync(join(tmpdir(), "gear42-v11-"));
   const repo = new SQLite(root),
     service = new Service(repo);
@@ -614,7 +686,7 @@ test("v11 upgrades to v15 without changing associations or article revisions", (
   assert.deepEqual(migrated.articles, created.articles);
   const check = new DatabaseSync(path, { readOnly: true });
   try {
-    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 15);
+    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 16);
     assert.deepEqual(
       check.prepare("SELECT * FROM article ORDER BY id").all(),
       before.articles,
@@ -643,7 +715,7 @@ test("v11 upgrades to v15 without changing associations or article revisions", (
   }
 });
 
-test("v12 upgrades to v15 without changing logistics profiles", (t) => {
+test("v12 upgrades to v16 without changing logistics profiles", (t) => {
   const root = mkdtempSync(join(tmpdir(), "gear42-v12-"));
   const repo = new SQLite(root),
     service = new Service(repo);
@@ -665,7 +737,7 @@ test("v12 upgrades to v15 without changing logistics profiles", (t) => {
   assert.deepEqual(service.open(id).articles, created.articles);
   const check = new DatabaseSync(path, { readOnly: true });
   try {
-    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 15);
+    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 16);
     assert.deepEqual(
       check
         .prepare("SELECT * FROM article_logistics_profile ORDER BY article_id")
@@ -676,7 +748,7 @@ test("v12 upgrades to v15 without changing logistics profiles", (t) => {
     check.close();
   }
 });
-test("v13 upgrades to v15 with article data, brands and history intact", (t) => {
+test("v13 upgrades to v16 with article data, brands and history intact", (t) => {
   const root = mkdtempSync(join(tmpdir(), "gear42-v13-"));
   const repo = new SQLite(root),
     service = new Service(repo);
@@ -704,7 +776,7 @@ test("v13 upgrades to v15 with article data, brands and history intact", (t) => 
   assert.deepEqual(migrated.articles, beforeState.articles);
   const check = new DatabaseSync(path, { readOnly: true });
   try {
-    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 15);
+    assert.equal(check.prepare("PRAGMA user_version").get().user_version, 16);
     assert.deepEqual(
       check.prepare("SELECT * FROM article ORDER BY id").all(),
       beforeArticles,

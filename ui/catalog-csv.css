@@ -1,8 +1,10 @@
 .catalog-csv {
-  width: min(820px, 78vw);
+  width: min(1380px, 94vw);
+  max-width: 94vw;
+  max-height: 92vh;
 }
 .catalog-csv > p {
-  max-width: 76ch;
+  max-width: 100ch;
 }
 .csv-actions,
 .csv-counts {

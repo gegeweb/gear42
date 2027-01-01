@@ -157,3 +157,29 @@
 .sheet .identity input[aria-invalid="true"] {
   border-color: #e65943;
 }
+
+.inline-entry {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  margin: 12px 0;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+}
+.inline-entry h3,
+.inline-entry p {
+  margin: 0;
+}
+.inline-entry label {
+  display: grid;
+  gap: 5px;
+}
+.inline-entry :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+.inline-entry button {
+  justify-self: start;
+}

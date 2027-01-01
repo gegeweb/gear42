@@ -87,6 +87,10 @@ const discoveryDDL = readFileSync(
   join(__dirname, "../../docs/sql/migrate-v14-v15.sql"),
   "utf8",
 );
+const applicabilityDDL = readFileSync(
+  join(__dirname, "../../docs/sql/migrate-v15-v16.sql"),
+  "utf8",
+);
 const imageDDL = readFileSync(
   join(__dirname, "../../docs/sql/migrate-v8-v9.sql"),
   "utf8",
@@ -98,6 +102,42 @@ const answersDDL = readFileSync(
 function installUnits(db: DB) {
   db.exec(measuresDDL);
   seedUnits(db);
+}
+function seedDemoImpedanceRule(db: DB, article: string) {
+  const family = db
+    .prepare("SELECT family_id FROM article WHERE id=?")
+    .get(article)?.family_id;
+  const group = db
+    .prepare(
+      "SELECT group_id FROM group_label WHERE locale='fr' AND label='Électricité'",
+    )
+    .get()?.group_id;
+  const unit = db
+    .prepare(
+      "SELECT unit_id FROM property_unit WHERE property_id=? AND version=1 AND quantity_id=(SELECT quantity_id FROM property_version WHERE property_id=? AND version=1) AND unit_id=(SELECT id FROM unit WHERE symbol='Ω' LIMIT 1)",
+    )
+    .get(fieldIds.impedance, fieldIds.impedance)?.unit_id;
+  if (
+    typeof family !== "string" ||
+    typeof group !== "string" ||
+    typeof unit !== "string"
+  )
+    throw Error("Missing demo impedance classification");
+  const id = randomUUID();
+  db.prepare("INSERT INTO property_rule VALUES(?,?,?,NULL,'add')").run(
+    id,
+    fieldIds.impedance,
+    family,
+  );
+  db.prepare(
+    "INSERT INTO rule_setting(rule_id,property_id,version,setting,group_id) VALUES(?,?,1,'group',?)",
+  ).run(id, fieldIds.impedance, group);
+  db.prepare(
+    "INSERT INTO rule_setting(rule_id,property_id,version,setting,unit_id) VALUES(?,?,1,'unit',?)",
+  ).run(id, fieldIds.impedance, unit);
+  db.prepare(
+    "INSERT INTO rule_setting(rule_id,property_id,version,setting,requirement) VALUES(?,?,1,'requirement','optional')",
+  ).run(id, fieldIds.impedance);
 }
 function referenceSchemas() {
   const db = new DB(":memory:");
@@ -129,6 +169,8 @@ function referenceSchemas() {
     db.exec(enrichmentDDL);
     const v14 = structure(db);
     db.exec(discoveryDDL);
+    const v15 = structure(db);
+    db.exec(applicabilityDDL);
     return {
       v3,
       v4,
@@ -142,7 +184,8 @@ function referenceSchemas() {
       v12,
       v13,
       v14,
-      v15: structure(db),
+      v15,
+      v16: structure(db),
     };
   } finally {
     db.close();
@@ -152,7 +195,7 @@ const schemas = referenceSchemas();
 
 function validateStructure(
   db: DB,
-  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15,
+  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16,
 ) {
   check(db);
   equal(structure(db), schemas[`v${v}`]);
@@ -209,8 +252,8 @@ function validateStructure(
 type Inventory = { digest: string; counts: Record<string, number> };
 function inventory(
   db: DB,
-  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15,
-  from: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14,
+  v: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16,
+  from: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15,
   previous?: Inventory,
 ): Inventory {
   const counts: Record<string, number> = {};
@@ -219,11 +262,23 @@ function inventory(
   for (const { type, name } of schemas[`v${from}`]) {
     if (type !== "table") continue;
     const sql =
-      name === "brand" && v >= 14 && from < 14
-        ? "SELECT id,name,short_code FROM brand ORDER BY rowid"
-        : name === "article_measure" && v >= 10 && from === 3
-          ? "SELECT m.article_id,i.impedance_ohm,m.net_kg,m.width_mm,m.height_mm,m.depth_mm,m.distributed_reason FROM article_measure m LEFT JOIN article_impedance i ON i.article_id=m.article_id ORDER BY m.rowid"
-          : 'SELECT * FROM "' + name + '" ORDER BY rowid';
+      name === "property_rule"
+        ? "SELECT * FROM property_rule WHERE NOT (property_id='" +
+          fieldIds.impedance +
+          "' AND family_id IS NULL AND article_id IS NULL AND mode='add') ORDER BY rowid"
+        : name === "rule_setting"
+          ? "SELECT s.* FROM rule_setting s WHERE NOT EXISTS (SELECT 1 FROM property_rule r WHERE r.id=s.rule_id AND r.property_id='" +
+            fieldIds.impedance +
+            "' AND r.family_id IS NULL AND r.article_id IS NULL AND r.mode='add') ORDER BY s.rowid"
+          : name === "rule_limits"
+            ? "SELECT l.* FROM rule_limits l WHERE NOT EXISTS (SELECT 1 FROM property_rule r WHERE r.id=l.rule_id AND r.property_id='" +
+              fieldIds.impedance +
+              "' AND r.family_id IS NULL AND r.article_id IS NULL AND r.mode='add') ORDER BY l.rowid"
+            : name === "brand" && v >= 14 && from < 14
+              ? "SELECT id,name,short_code FROM brand ORDER BY rowid"
+              : name === "article_measure" && v >= 10 && from === 3
+                ? "SELECT m.article_id,i.impedance_ohm,m.net_kg,m.width_mm,m.height_mm,m.depth_mm,m.distributed_reason FROM article_measure m LEFT JOIN article_impedance i ON i.article_id=m.article_id ORDER BY m.rowid"
+                : 'SELECT * FROM "' + name + '" ORDER BY rowid';
     hash.update(String(name));
     const key = String(name);
     // New reference units append rows. Compare the entire original prefix.
@@ -513,8 +568,21 @@ export function populate(db: DB, src: DB, demo = false) {
         sourceId = randomUUID();
       db.prepare("INSERT INTO brand VALUES(?,'L-Acoustics','LA')").run(brand);
       db.prepare(
-        "UPDATE article SET brand_id=?,model='X8',review_status='validated',last_validated_at=?,sku_reason='none' WHERE internal_ref=1",
+        "UPDATE article SET brand_id=?,model='X8',review_status='validated',last_validated_at=?,sku_reason=NULL WHERE internal_ref=1",
       ).run(brand, new Date().toISOString());
+      const demoArticle = String(
+        db.prepare("SELECT id FROM article WHERE internal_ref=1").get()!.id,
+      );
+      db.prepare(
+        "INSERT INTO manufacturer_ref VALUES(?,?,?,?,?,'primary',?,NULL,NULL)",
+      ).run(
+        randomUUID(),
+        demoArticle,
+        brand,
+        "X8",
+        "X8",
+        new Date().toISOString(),
+      );
       db.exec(
         "UPDATE article_measure SET width_mm=250,height_mm=424,depth_mm=264 WHERE article_id=(SELECT id FROM article WHERE internal_ref=1)",
       );
@@ -532,7 +600,10 @@ export function populate(db: DB, src: DB, demo = false) {
     db.exec(answersDDL);
     db.exec(imageDDL);
     db.exec(pdfDDL);
-    if (demo) seedAnswers(db, String(s.rows[0].id));
+    if (demo) {
+      seedAnswers(db, String(s.rows[0].id));
+      seedDemoImpedanceRule(db, String(s.rows[0].id));
+    }
     for (const a of articles(db))
       record(db, a, batch, demo ? "create" : "migration");
     verify(db, s, demo);
@@ -595,13 +666,14 @@ export function upgrade(path: string) {
       n === 12 ||
       n === 13 ||
       n === 14 ||
-      n === 15
+      n === 15 ||
+      n === 16
     )
       validateStructure(db, n);
     else source(db);
     return n;
   });
-  if (v === 15) return;
+  if (v === 16) return;
   const dir = dirname(path);
   const fs = statfsSync(dir);
   if (fs.bavail * fs.bsize < size(dir) + statSync(path).size * 4 + 1048576)
@@ -629,8 +701,9 @@ export function upgrade(path: string) {
       fromVersion !== undefined
         ? inventory(
             db,
-            v as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15,
-            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14,
+            v as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16,
+            fromVersion as
+              3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15,
           )
         : source(db);
     const baseline = snapshot(lock);
@@ -649,6 +722,7 @@ export function upgrade(path: string) {
         if (v < 13) db.exec(plannerDDL);
         if (v < 14) db.exec(enrichmentDDL);
         if (v < 15) db.exec(discoveryDDL);
+        if (v < 16) db.exec(applicabilityDDL);
       } finally {
         db.close();
       }
@@ -669,6 +743,7 @@ export function upgrade(path: string) {
           db.exec(plannerDDL);
           db.exec(enrichmentDDL);
           db.exec(discoveryDDL);
+          db.exec(applicabilityDDL);
         } finally {
           db.close();
         }
@@ -677,20 +752,21 @@ export function upgrade(path: string) {
       }
     }
     const validate = (db: DB) => {
-      equal(version(db), 15);
+      equal(version(db), 16);
       if ("digest" in baseline) {
         equal(
           inventory(
             db,
-            15,
-            fromVersion as 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14,
+            16,
+            fromVersion as
+              3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15,
             baseline,
           ),
           baseline,
         );
         articles(db);
       } else {
-        validateStructure(db, 15);
+        validateStructure(db, 16);
         if (!converted) throw Error("Missing legacy snapshot");
         verify(db, converted);
       }
@@ -715,7 +791,7 @@ export function upgrade(path: string) {
         join(work, "report.json"),
         JSON.stringify({
           from: v,
-          to: 15,
+          to: 16,
           ...counts,
           verified: true,
         }),

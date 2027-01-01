@@ -1,4 +1,7 @@
-const { launchElectron } = require("./electron-launch.cjs");
+const {
+  launchElectron,
+  catalogRoot: getCatalogRoot,
+} = require("./electron-launch.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -11,7 +14,7 @@ async function run() {
     args: ["--user-data-dir=" + root, "."],
     timeout: 12000,
   });
-  const catalogRoot = path.join(root, "catalogs");
+  const catalogRoot = getCatalogRoot(root);
   const repo = new (require("../dist/desktop/sqlite").SQLite)(catalogRoot);
   try {
     const window = await app.firstWindow();

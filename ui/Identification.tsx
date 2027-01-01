@@ -2,7 +2,9 @@ import {
   articleCode,
   ordered,
   pathLabel,
+  blank,
   type Directory,
+  type Entry,
 } from "../desktop/directory";
 import { kinds } from "./freight";
 import React from "react";
@@ -24,6 +26,9 @@ export function Identification({
   rename,
   t,
   review,
+  catalogId,
+  token,
+  saved,
 }: {
   preview?: React.ReactNode;
   directory: Directory;
@@ -34,6 +39,9 @@ export function Identification({
   rename: (s: string) => void;
   t: Translate;
   review: boolean;
+  catalogId: string;
+  token: string;
+  saved: (snapshot: import("../desktop/service").Snapshot) => void;
 }) {
   const english = t("fr", "en") === "en";
   const families = ordered(directory.family, english);
@@ -41,6 +49,12 @@ export function Identification({
     directory.keyword.some((k) => k.system === system && tags.includes(k.id));
   const [missing, setMissing] = React.useState("");
   const [query, search] = React.useState("");
+  const [creation, setCreation] = React.useState<"brand" | "family" | null>(
+    null,
+  );
+  const [entry, setEntry] = React.useState<Entry>(blank());
+  const [creating, setCreating] = React.useState(false);
+  const [creationError, setCreationError] = React.useState("");
   const patch = (part: Partial<Identity>) => {
     const next = { ...d, ...part };
     for (const key of ["brandReason", "skuReason"] as const) {
@@ -58,6 +72,23 @@ export function Identification({
         )
           return;
         next[key] = "";
+      }
+    }
+    if (!next.brandId) {
+      const identityTags = directory.keyword.filter(
+        (keyword) =>
+          (keyword.system === "generic" || keyword.system === "in_house") &&
+          next.tags.includes(keyword.id),
+      );
+      if (identityTags.length === 1) {
+        const reason = identityTags[0].system;
+        next.brandReason = reason;
+        next.skuReason = reason;
+      } else if (identityTags.length === 0) {
+        if (["generic", "internal"].includes(next.brandReason))
+          next.brandReason = "";
+        if (["generic", "internal"].includes(next.skuReason))
+          next.skuReason = "";
       }
     }
     if ("brandId" in part || "family" in part || "model" in part)
@@ -124,14 +155,16 @@ export function Identification({
                 {t("Sans objet · fabrication interne", "N/A · in-house")}
               </option>
             )}
-            <option value="none">
-              {key === "brandReason"
-                ? t("Sans objet · article sans marque", "N/A · unbranded")
-                : t(
-                    "Sans objet · aucune référence attribuée",
-                    "N/A · no reference assigned",
-                  )}
-            </option>
+            {(key === "brandReason" || d[key] === "none") && (
+              <option value="none">
+                {key === "brandReason"
+                  ? t("Sans objet · article sans marque", "N/A · unbranded")
+                  : t(
+                      "Sans objet · aucune référence attribuée",
+                      "N/A · no reference assigned",
+                    )}
+              </option>
+            )}
           </select>
         </label>
       </div>
@@ -145,6 +178,50 @@ export function Identification({
       setMissing("");
     } catch (error) {
       setMissing((error as Error).message);
+    }
+  }
+  async function createEntry() {
+    if (!creation || !entry.name.trim() || creating) return;
+    setCreating(true);
+    setCreationError("");
+    try {
+      const next = await window.gear.manage({
+        catalog: catalogId,
+        section: creation,
+        entry,
+        token,
+      });
+      const created = next.directory[creation].find(
+        (candidate) =>
+          candidate.name === entry.name.trim().normalize("NFC") &&
+          candidate.short === entry.short.trim().normalize("NFC") &&
+          candidate.parent === entry.parent,
+      );
+      if (!created) throw Error("Created entry missing");
+      saved(next);
+      if (creation === "brand")
+        patch({
+          brandId: created.id,
+          brand: created.name,
+          brandReason: "",
+          skuReason: "",
+        });
+      else
+        patch({
+          family: created.id,
+          secondary: d.secondary.filter((id) => id !== created.id),
+        });
+      setCreation(null);
+      setEntry(blank());
+    } catch {
+      setCreationError(
+        t(
+          "Création impossible. Vérifiez le nom, les doublons et les champs requis.",
+          "Could not create this entry. Check its name, duplicates and required fields.",
+        ),
+      );
+    } finally {
+      setCreating(false);
     }
   }
   return (
@@ -260,6 +337,7 @@ export function Identification({
                   brandId: b?.id ?? "",
                   brand: b?.name ?? "",
                   brandReason: "",
+                  skuReason: "",
                 });
               }}
             >
@@ -272,6 +350,16 @@ export function Identification({
               ))}
             </select>
           </label>
+          <button
+            type="button"
+            onClick={() => {
+              setEntry(blank());
+              setCreation("brand");
+              setCreationError("");
+            }}
+          >
+            + {t("Créer une marque", "Add brand")}
+          </button>
           {!d.brand.trim() && exception("brandReason")}
         </div>
         <label>
@@ -289,7 +377,14 @@ export function Identification({
               onChange={(e) => patch({ sku: e.target.value, skuReason: "" })}
             />
           </label>
-          {!d.sku.trim() && exception("skuReason")}
+          {!d.sku.trim() &&
+            (d.brandId ? (
+              <small>
+                {t("SKU fabricant obligatoire", "Manufacturer SKU required")}
+              </small>
+            ) : (
+              exception("skuReason")
+            ))}
           <details className="minor">
             <summary>
               {t("Alternatives et historique", "Alternatives and history")} (
@@ -355,8 +450,114 @@ export function Identification({
                 </option>
               ))}
           </select>
+          <button
+            type="button"
+            onClick={() => {
+              setEntry(blank());
+              setCreation("family");
+              setCreationError("");
+            }}
+          >
+            + {t("Créer une famille", "Add family")}
+          </button>
         </label>
       </div>
+      {creation && (
+        <div
+          className="inline-entry"
+          role="dialog"
+          aria-modal="true"
+          aria-label={
+            creation === "brand"
+              ? t("Créer une marque", "Add brand")
+              : t("Créer une famille", "Add family")
+          }
+        >
+          <h3>
+            {creation === "brand"
+              ? t("Nouvelle marque", "New brand")
+              : t("Nouvelle famille", "New family")}
+          </h3>
+          <label>
+            {t("Nom", "Name")} *
+            <input
+              autoFocus
+              value={entry.name}
+              onChange={(event) =>
+                setEntry({ ...entry, name: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            {t("Libellé anglais", "English label")}
+            <input
+              value={entry.en}
+              onChange={(event) =>
+                setEntry({ ...entry, en: event.target.value })
+              }
+            />
+          </label>
+          <label>
+            {t("Code court", "Short code")}
+            <input
+              value={entry.short}
+              onChange={(event) =>
+                setEntry({ ...entry, short: event.target.value })
+              }
+            />
+          </label>
+          {creation === "brand" ? (
+            <label>
+              {t(
+                "Domaine officiel du fabricant",
+                "Official manufacturer domain",
+              )}
+              <input
+                inputMode="url"
+                placeholder="fabricant.example"
+                value={entry.officialDomain}
+                onChange={(event) =>
+                  setEntry({ ...entry, officialDomain: event.target.value })
+                }
+              />
+            </label>
+          ) : (
+            <label>
+              {t("Famille parente", "Parent family")}
+              <select
+                value={entry.parent}
+                onChange={(event) =>
+                  setEntry({ ...entry, parent: event.target.value })
+                }
+              >
+                <option value="">{t("Racine", "Root")}</option>
+                {families.map((family) => (
+                  <option key={family.id} value={family.id}>
+                    {familyName(family.id)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {creationError && <p role="alert">{creationError}</p>}
+          <button
+            disabled={creating}
+            onClick={() => {
+              setCreation(null);
+              setEntry(blank());
+              setCreationError("");
+            }}
+          >
+            {t("Annuler", "Cancel")}
+          </button>
+          <button
+            disabled={creating || !entry.name.trim()}
+            onClick={createEntry}
+          >
+            {t("Créer", "Create")}
+          </button>
+        </div>
+      )}
       {preview}
       <details>
         <summary>

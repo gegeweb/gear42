@@ -51,6 +51,26 @@ export function formatNumber(value: Ratio, locale: "fr" | "en", places = 6) {
     (tail ? (locale === "fr" ? "," : ".") + tail : "")
   );
 }
+export function formatLogisticsNumber(
+  value: number | null,
+  unit: string,
+  locale: string,
+) {
+  if (value === null || !Number.isFinite(value)) return "—";
+  if (unit === "m³") {
+    if (value > 0 && value < 0.0005)
+      return `<0${locale === "fr" ? "," : "."}001 ${unit}`;
+    return (
+      value.toLocaleString(locale, {
+        minimumFractionDigits: 3,
+        maximumFractionDigits: 3,
+      }) + ` ${unit}`
+    );
+  }
+  return (
+    value.toLocaleString(locale, { maximumSignificantDigits: 9 }) + ` ${unit}`
+  );
+}
 export type Scale = {
   quantity: string;
   symbol: string;

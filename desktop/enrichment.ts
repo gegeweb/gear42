@@ -5,9 +5,24 @@ export type SearchSource = {
   title: string;
   url: string;
   text: string;
+  official?: boolean;
   publishedAt: string | null;
   consultedAt?: string;
   contentHash: string;
+  origin?: "web" | "file" | "manual";
+  location?: string;
+  method?: "pdf" | "file" | "paste";
+  truncated?: boolean;
+};
+export type LocalEnrichmentSource = {
+  id: string;
+  title: string;
+  text: string;
+  origin: "file" | "manual";
+  location: string;
+  method: "pdf" | "file" | "paste";
+  consultedAt: string;
+  truncated: boolean;
 };
 export type SearchBatch = {
   sources: SearchSource[];
@@ -17,7 +32,7 @@ export type SearchBatch = {
 };
 export type SearchRequest = {
   query: string;
-  domain: string;
+  domain: string | null;
   count: number;
   maxCharacters: number;
 };
@@ -81,6 +96,19 @@ export type DiscoveredProperty = {
   source_refs: number[];
   excerpt: string;
   uncertainty: "low" | "medium" | "high";
+  physical?: {
+    field:
+      | "width_mm"
+      | "height_mm"
+      | "depth_mm"
+      | "net_weight_kg"
+      | "dimensions_mm"
+      | "dimensions_use_mm"
+      | "unresolved";
+    values: number[];
+    unit: "mm" | "kg";
+    issue: string;
+  };
 };
 export type StoredPreviewResult = {
   cacheHit: boolean;
@@ -105,6 +133,13 @@ export type StoredPreviewResult = {
     costEstimateUsd: number | null;
     costEstimateNote: string;
   };
+};
+export type EnrichmentSourcesResult = {
+  searchId: string;
+  scope: "official" | "expanded";
+  sources: SearchSource[];
+  durationMs: number;
+  rejectedUrls: number;
 };
 
 const object = (properties: Record<string, unknown>, required: string[]) => ({
@@ -136,7 +171,9 @@ export function extractionSchema(targets: PropertyTarget[]) {
           {
             target_id: {
               type: "string",
-              enum: [...new Set(targets.map((target) => target.id))],
+              enum: [...new Set(targets.map((target) => target.id))].length
+                ? [...new Set(targets.map((target) => target.id))]
+                : ["__no_property_targets__"],
             },
             role_id: nullable("string"),
             status: {
@@ -271,6 +308,23 @@ export function officialHttpsUrl(value: string, domain: string) {
   }
 }
 
+export function sourceHttpsUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      (url.port && url.port !== "443")
+    )
+      return null;
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
 function finiteTokens(value: unknown) {
   return Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : 0;
 }
@@ -281,10 +335,10 @@ export async function searchLangSearch(
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
 ): Promise<SearchBatch> {
-  const domain = validDomain(request.domain);
+  const domain = request.domain ? validDomain(request.domain) : null;
   if (
     !apiKey.trim() ||
-    !domain ||
+    (request.domain !== null && !domain) ||
     !request.query.trim() ||
     !Number.isInteger(request.count) ||
     request.count < 1 ||
@@ -304,7 +358,7 @@ export async function searchLangSearch(
     body: JSON.stringify({
       query: request.query,
       count: request.count,
-      includeDomains: [domain],
+      ...(domain ? { includeDomains: [domain] } : {}),
       contents: { text: { maxCharacters: request.maxCharacters } },
     }),
     signal,
@@ -328,7 +382,11 @@ export async function searchLangSearch(
   for (const [index, row] of rows.entries()) {
     if (!row || typeof row !== "object") continue;
     const value = row as Record<string, unknown>;
-    const url = officialHttpsUrl(String(value.url ?? ""), domain);
+    const safeUrl = sourceHttpsUrl(String(value.url ?? ""));
+    const url =
+      safeUrl && (!domain || officialHttpsUrl(safeUrl, domain))
+        ? safeUrl
+        : null;
     if (!url) {
       rejectedUrls++;
       continue;
@@ -343,6 +401,8 @@ export async function searchLangSearch(
           : typeof value.snippet === "string"
             ? value.snippet.slice(0, request.maxCharacters)
             : "",
+      official: !!domain && !!officialHttpsUrl(url, domain),
+      origin: "web",
       publishedAt:
         typeof value.datePublished === "string" ? value.datePublished : null,
       contentHash: contentHash(
@@ -371,10 +431,11 @@ export async function extractWithOpenAI(
   if (
     !apiKey.trim() ||
     !request.model.trim() ||
-    !request.targets.length ||
     request.sources.length > 5 ||
-    request.sources.some(
-      (source) => !officialHttpsUrl(source.url, request.domain),
+    request.sources.some((source) =>
+      source.origin === "file" || source.origin === "manual"
+        ? source.url !== ""
+        : !sourceHttpsUrl(source.url),
     )
   )
     throw Error("Invalid extraction request");
@@ -385,7 +446,11 @@ export async function extractWithOpenAI(
     sources: request.sources.map((source) => ({
       id: source.id,
       title: source.title,
-      url: source.url,
+      ...(source.url ? { url: source.url } : {}),
+      ...(source.origin ? { origin: source.origin } : {}),
+      ...(source.location ? { location: source.location } : {}),
+      ...(source.method ? { method: source.method } : {}),
+      ...(source.truncated ? { truncated: true } : {}),
       text: source.text,
     })),
   });
@@ -509,6 +574,240 @@ export async function extractWithOpenAI(
   }
   if (seenTargets.size !== targetKeys.size)
     throw Error("Structured extraction omitted requested targets");
+  const intrinsicPhysicalLabels = new Set(
+    [
+      "largeur",
+      "largeur (l)",
+      "hauteur",
+      "hauteur (h)",
+      "profondeur",
+      "profondeur (p)",
+      "poids net",
+      "dimensions",
+      "dimensions de transport",
+      "dimensions en utilisation",
+      "width",
+      "width (w)",
+      "height",
+      "depth",
+      "net weight",
+      "dimensions",
+      "transport dimensions",
+      "dimensions in use",
+    ].map((label) =>
+      label.normalize("NFKC").replace(/\s+/g, " ").toLowerCase(),
+    ),
+  );
+  result.discovered_properties = result.discovered_properties.flatMap(
+    (property) => {
+      const label = property.label
+        .trim()
+        .normalize("NFKC")
+        .replace(/\s+/g, " ")
+        .toLowerCase();
+      const compositeDimensions =
+        /\bdimensions?\b/.test(label) &&
+        /(?:\b[whldp]\b|\bwidth\b|\bheight\b|\bdepth\b|\blargeur\b|\bhauteur\b|\bprofondeur\b)/.test(
+          label,
+        );
+      const physicalDimensionsLabel = /\bdimensions?\b/.test(label);
+      const packaging =
+        /packag|shipping|gross|expedition|emballage|brut|interior|inside|useful|interne|utile/i.test(
+          label,
+        );
+      let physical: DiscoveredProperty["physical"];
+      if (
+        !packaging &&
+        /^(?:net\s+weight|poids\s+net)(?:\s*\([^)]*\))?$/.test(label)
+      ) {
+        const match =
+          property.raw_value.match(
+            /(-?\d+(?:[.,]\d+)?)\s*(kg|g|lb|lbs|pounds?)\b/i,
+          ) ??
+          (property.unit_text
+            ? ([
+                property.raw_value,
+                property.raw_value.match(/-?\d+(?:[.,]\d+)?/)?.[0] ?? "",
+                property.unit_text,
+              ] as RegExpMatchArray)
+            : null);
+        if (match) {
+          const value = Number(match[1].replace(",", "."));
+          const unit = match[2].toLowerCase();
+          const kg =
+            unit === "g"
+              ? value / 1000
+              : /^(?:lb|lbs|pound)/.test(unit)
+                ? value * 0.45359237
+                : value;
+          const pair = property.raw_value.match(
+            /(-?\d+(?:[.,]\d+)?)\s*(kg|g)\s*\(\s*(-?\d+(?:[.,]\d+)?)\s*(lb|lbs|pounds?)\s*\)/i,
+          );
+          const mismatch =
+            !!pair &&
+            Math.abs(
+              Number(pair[1].replace(",", ".")) *
+                (pair[2].toLowerCase() === "g" ? 0.001 : 1) -
+                Number(pair[3].replace(",", ".")) * 0.45359237,
+            ) > Math.max(0.02, kg * 0.005);
+          physical = {
+            field: "net_weight_kg",
+            values: [kg],
+            unit: "kg",
+            issue: mismatch
+              ? "Mesures métriques et impériales contradictoires"
+              : kg > 0
+                ? ""
+                : "Mesure non positive",
+          };
+        }
+      } else if (!packaging && physicalDimensionsLabel) {
+        const orderText = label
+          .match(/\(([^)]*)\)/)?.[1]
+          ?.toLowerCase()
+          .replace(/×/g, "x")
+          .split(/\s*x\s*/)
+          .map((part) => part.trim());
+        const axes = orderText?.map((part) =>
+          /^(?:l|w|length|width|largeur)$/.test(part)
+            ? "width_mm"
+            : /^(?:h|height|hauteur)$/.test(part)
+              ? "height_mm"
+              : /^(?:p|d|depth|profondeur)$/.test(part)
+                ? "depth_mm"
+                : "",
+        );
+        const metricMatches = [
+          ...property.raw_value.matchAll(/(-?\d+(?:[.,]\d+)?)\s*(mm|cm|m)\b/gi),
+        ];
+        const matches =
+          metricMatches.length >= 3
+            ? metricMatches
+            : [
+                ...property.raw_value.matchAll(
+                  /(-?\d+(?:[.,]\d+)?)\s*(mm|cm|m|in(?:ch(?:es)?)?)/gi,
+                ),
+              ];
+        if (matches.length >= 3 && axes?.length === 3 && axes.every(Boolean)) {
+          const values = matches.slice(0, 3).map((match) => {
+            const value = Number(match[1].replace(",", "."));
+            const unit = match[2].toLowerCase();
+            return (
+              value *
+              (unit === "m"
+                ? 1000
+                : unit === "cm"
+                  ? 10
+                  : /^in/.test(unit)
+                    ? 25.4
+                    : 1)
+            );
+          });
+          const pairs = [
+            ...property.raw_value.matchAll(
+              /(-?\d+(?:[.,]\d+)?)\s*(mm|cm|m)\s*\(\s*(-?\d+(?:[.,]\d+)?)\s*(in(?:ch(?:es)?)?|\\")\s*\)/gi,
+            ),
+          ];
+          const mismatch = pairs.some((pair) => {
+            const metric =
+              Number(pair[1].replace(",", ".")) *
+              (pair[2].toLowerCase() === "m"
+                ? 1000
+                : pair[2].toLowerCase() === "cm"
+                  ? 10
+                  : 1);
+            const imperial = Number(pair[3].replace(",", ".")) * 25.4;
+            return Math.abs(metric - imperial) > Math.max(1.5, metric * 0.005);
+          });
+          const byAxis = new Map(
+            axes.map((axis, index) => [axis, values[index]]),
+          );
+          physical = {
+            field: /(?:in\s+use|en\s+utilisation|utilisation|operating)/i.test(
+              label,
+            )
+              ? "dimensions_use_mm"
+              : "dimensions_mm",
+            values: [
+              byAxis.get("width_mm")!,
+              byAxis.get("height_mm")!,
+              byAxis.get("depth_mm")!,
+            ],
+            unit: "mm",
+            issue: mismatch
+              ? "Mesures métriques et impériales contradictoires"
+              : values.some((value) => value <= 0)
+                ? "Mesure non positive"
+                : "",
+          };
+        } else
+          physical = {
+            field: "unresolved",
+            values: [],
+            unit: "mm",
+            issue: "Ordre ou unités des dimensions non établi",
+          };
+      } else {
+        const single =
+          /^(width(?: \((?:w|mm|cm|m)\))?|largeur(?: \((?:l|mm|cm|m)\))?|height(?: \((?:h|mm|cm|m)\))?|hauteur(?: \((?:h|mm|cm|m)\))?|depth(?: \((?:d|mm|cm|m)\))?|profondeur(?: \((?:p|mm|cm|m)\))?)$/.test(
+            label,
+          );
+        if (!packaging && single) {
+          const unit =
+            property.unit_text?.trim().toLowerCase() ??
+            property.raw_value
+              .match(/\b(mm|cm|m|in(?:ch(?:es)?)?)\b/i)?.[1]
+              .toLowerCase();
+          const number = property.raw_value.match(/-?\d+(?:[.,]\d+)?/);
+          if (unit && number) {
+            const value =
+              Number(number[0].replace(",", ".")) *
+              (unit === "m"
+                ? 1000
+                : unit === "cm"
+                  ? 10
+                  : /^in/.test(unit)
+                    ? 25.4
+                    : 1);
+            const pair = property.raw_value.match(
+              /(-?\d+(?:[.,]\d+)?)\s*(mm|cm|m)\s*\(\s*(-?\d+(?:[.,]\d+)?)\s*(in(?:ch(?:es)?)?|\")\s*\)/i,
+            );
+            const metric = pair
+              ? Number(pair[1].replace(",", ".")) *
+                (pair[2].toLowerCase() === "m"
+                  ? 1000
+                  : pair[2].toLowerCase() === "cm"
+                    ? 10
+                    : 1)
+              : value;
+            const mismatch =
+              !!pair &&
+              Math.abs(metric - Number(pair[3].replace(",", ".")) * 25.4) >
+                Math.max(1.5, metric * 0.005);
+            physical = {
+              field: /^(?:width|width \(w\)|largeur)/.test(label)
+                ? "width_mm"
+                : /^(?:height|height \(h\)|hauteur)/.test(label)
+                  ? "height_mm"
+                  : "depth_mm",
+              values: [value],
+              unit: "mm",
+              issue: mismatch
+                ? "Mesures métriques et impériales contradictoires"
+                : value > 0
+                  ? ""
+                  : "Mesure non positive",
+            };
+          }
+        }
+      }
+      if (physical) return [{ ...property, physical }];
+      return intrinsicPhysicalLabels.has(label) ||
+        (!packaging && physicalDimensionsLabel)
+        ? []
+        : [property];
+    },
+  );
   result.item_match = validateItemMatch(
     result.item_match,
     request.identity,

@@ -32,6 +32,13 @@ export type Decision = EvidenceLine & {
   action: "accept" | "correct" | "reject" | "defer";
   createdProperty?: boolean;
   discovery?: boolean;
+  physicalField?:
+    | "width_mm"
+    | "height_mm"
+    | "depth_mm"
+    | "net_weight_kg"
+    | "dimensions_mm"
+    | "dimensions_use_mm";
   reason: string;
 };
 const clean = (s: string) =>
@@ -256,10 +263,20 @@ export function checkDecisions(
         !(
           d.discovery === true &&
           d.method === "assisted" &&
-          ["reject", "defer"].includes(d.action) &&
-          !d.property.trim()
+          !d.property.trim() &&
+          (["reject", "defer"].includes(d.action) ||
+            (!!d.physicalField && ["accept", "correct"].includes(d.action)))
         )) ||
       (d.role !== undefined && !uuid.test(d.role)) ||
+      (d.physicalField !== undefined &&
+        ![
+          "width_mm",
+          "height_mm",
+          "depth_mm",
+          "net_weight_kg",
+          "dimensions_mm",
+          "dimensions_use_mm",
+        ].includes(d.physicalField)) ||
       ![d.source, d.line, d.position, d.name, d.value, d.date].every(
         (s) => typeof s === "string" && s.trim() && s.length <= 1000,
       ) ||
@@ -286,7 +303,7 @@ export function checkDecisions(
         ))
     )
       throw Error("Invalid arbitration");
-    if (d.action === "accept" || d.action === "correct") {
+    if ((d.action === "accept" || d.action === "correct") && !d.physicalField) {
       const cells =
         d.property === fieldIds.impedance
           ? [meta]

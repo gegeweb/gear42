@@ -277,6 +277,25 @@ test("OpenAI extraction uses strict JSON Schema, store false, and verifies sourc
         excerpt: "Mounting 35 mm socket",
         uncertainty: "low",
       },
+      {
+        label: "Width (W)",
+        raw_value: "240 mm",
+        unit_text: "mm",
+        existing_target_id: null,
+        source_refs: [2],
+        excerpt: "Width (W) 240 mm",
+        uncertainty: "low",
+      },
+      {
+        label: "Dimensions (W x H x D)",
+        raw_value: "250 mm (9.8 in) / 424 mm (16.7 in) / 164 mm (10.4 in)",
+        unit_text: "mm",
+        existing_target_id: null,
+        source_refs: [2],
+        excerpt:
+          "Dimensions (W x H x D) 250 mm (9.8 in) / 424 mm (16.7 in) / 164 mm (10.4 in)",
+        uncertainty: "low",
+      },
     ],
   };
   const result = await extractWithOpenAI(
@@ -300,7 +319,7 @@ test("OpenAI extraction uses strict JSON Schema, store false, and verifies sourc
           id: 2,
           title: "Manual",
           url: "https://docs.maker.example/a",
-          text: "Model A SKU-A Impedance 8 ohm; Mounting 35 mm socket",
+          text: "Model A SKU-A Impedance 8 ohm; Mounting 35 mm socket; Width (W) 240 mm; Dimensions (W x H x D) 250 mm (9.8 in) / 424 mm (16.7 in) / 164 mm (10.4 in)",
           publishedAt: null,
           contentHash: "",
         },
@@ -348,6 +367,15 @@ test("OpenAI extraction uses strict JSON Schema, store false, and verifies sourc
   assert.equal(result.effectiveModel, "fixture-model-effective");
   assert.equal(result.properties[0].target_id, "property-id");
   assert.equal(result.discovered_properties[0].label, "Mounting");
+  const width = result.discovered_properties.find(
+    (property) => property.label === "Width (W)",
+  );
+  assert.equal(width.physical.field, "width_mm");
+  const physical = result.discovered_properties.find((property) =>
+    /dimensions/i.test(property.label),
+  );
+  assert.deepEqual(physical.physical.values, [250, 424, 164]);
+  assert.match(physical.physical.issue, /contradictoires/);
   assert.equal(
     sent.text.format.schema.required.includes("discovered_properties"),
     true,
@@ -440,4 +468,57 @@ test("encrypted provider credentials stay in protected storage and reject weak L
   );
   assert.equal((await weak.status()).available, false);
   await assert.rejects(weak.set({ openai: "oa-test-key" }), /unavailable/);
+});
+
+test("global extraction accepts an empty dynamic-property selection", async () => {
+  const { extractionSchema } = require("../dist/desktop/enrichment");
+  const schema = extractionSchema([]);
+  assert.deepEqual(
+    schema.properties.properties.items.properties.target_id.enum,
+    ["__no_property_targets__"],
+  );
+  const output = {
+    item_match: {
+      status: "exact",
+      model_text: "Model A",
+      sku_text: "SKU-A",
+      notes: "Exact model and SKU",
+    },
+    properties: [],
+    discovered_properties: [],
+  };
+  const result = await extractWithOpenAI(
+    "test-key",
+    {
+      model: "fixture-model",
+      domain: "maker.example",
+      identity: { brand: "Maker", model: "Model A", sku: "SKU-A", variant: "" },
+      targets: [],
+      sources: [
+        {
+          id: 1,
+          title: "Manual",
+          url: "https://docs.maker.example/a",
+          text: "Model A SKU-A manufacturer manual",
+          publishedAt: null,
+          contentHash: "",
+        },
+      ],
+    },
+    new AbortController().signal,
+    async () =>
+      jsonResponse({
+        status: "completed",
+        output: [
+          {
+            type: "message",
+            content: [{ type: "output_text", text: JSON.stringify(output) }],
+          },
+        ],
+        model: "fixture-model",
+        usage: { input_tokens: 10, output_tokens: 10 },
+      }),
+  );
+  assert.deepEqual(result.properties, []);
+  assert.deepEqual(result.discovered_properties, []);
 });

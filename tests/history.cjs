@@ -4,13 +4,36 @@ const { randomUUID } = require("node:crypto");
 const { mkdtempSync, rmSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
+const { DatabaseSync } = require("node:sqlite");
 const { SQLite } = require("../dist/desktop/sqlite");
 const { Service } = require("../dist/desktop/service");
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), "gear42-history-"));
   const repo = new SQLite(root),
-    service = new Service(repo),
-    c = service.create("A");
+    service = new Service(repo);
+  let c = service.create("A");
+  repo.close();
+  const db = new DatabaseSync(join(root, c.id, "catalog.sqlite"));
+  const brand = c.directory.brand[0].id;
+  const addFixtureSku = (item, sku) => {
+    db.prepare(
+      "UPDATE article SET brand_id=?,brand_reason=NULL,sku_reason=NULL WHERE id=?",
+    ).run(brand, item.id);
+    const current = db
+      .prepare(
+        "SELECT id FROM manufacturer_ref WHERE article_id=? AND role='primary' AND valid_until IS NULL",
+      )
+      .get(item.id);
+    if (!current)
+      db.prepare(
+        "INSERT INTO manufacturer_ref VALUES(?,?,?, ?,?,'primary','2027-01-01',NULL,NULL)",
+      ).run(randomUUID(), item.id, brand, sku, sku);
+  };
+  addFixtureSku(c.articles[0], "FIXTURE-X8");
+  addFixtureSku(c.articles[1], "FIXTURE-BASS42");
+  db.close();
+  repo.open(c.id);
+  c = repo.read();
   const peer = new SQLite(root);
   peer.open(c.id);
   t.after(() => {
@@ -37,7 +60,7 @@ test("effective changes, review, archive and idempotent retry", (t) => {
   const archived = update(a, {}, { archived: true });
   assert.equal(archived.identification.review, 2);
   assert.equal(repo.history(a.id)[0].origin, "archive");
-  const data = { net_kg: 0, changeId: randomUUID() };
+  const data = { net_kg: 4, changeId: randomUUID() };
   const pending = update(archived, data);
   assert.equal(pending.identification.review, 1);
   assert.equal(pending.lastValidatedAt, a.lastValidatedAt);
@@ -55,8 +78,9 @@ test("effective changes, review, archive and idempotent retry", (t) => {
 test("physical requirements, exemptions and immutable reference", (t) => {
   const { repo, update, c } = fixture(t);
   const a = c.articles[1],
-    id = { review: 2, skuReason: "none", brandReason: "none" };
+    id = { review: 2, skuReason: "", brandReason: "" };
   assert.throws(() => update(a, {}, id), /physical/);
+  assert.throws(() => update(a, { net_kg: 0 }, id), /physical/);
   assert.throws(
     () => update(a, {}, { ...id, kind: 4, brandReason: "generic" }),
     /exemption/,
@@ -96,6 +120,120 @@ test("physical requirements, exemptions and immutable reference", (t) => {
     { ...id, kind: 3 },
   );
   assert.equal(kit.identification.review, 2);
+});
+test("complete identity requires a manufacturer SKU or a generic or in-house brand", (t) => {
+  const { c } = fixture(t);
+  const item = c.articles[1];
+  const { checkInput } = require("../dist/desktop/validation");
+  const data = { ...item, name: item.name, net_kg: 1 };
+  const physical = {
+    dimensions: [100, 200, 300],
+    distributedReason: "",
+  };
+  const manufacturer = {
+    ...item.identification,
+    review: 2,
+    brandId: c.directory.brand[0].id,
+    brand: c.directory.brand[0].name,
+    brandReason: "",
+    sku: "",
+    skuReason: "none",
+  };
+  assert.throws(
+    () => checkInput(data, manufacturer, physical, () => true, true),
+    /Missing identity/,
+  );
+  assert.doesNotThrow(() =>
+    checkInput(
+      data,
+      {
+        ...manufacturer,
+        brandId: "",
+        brandReason: "none",
+        sku: "",
+        skuReason: "generic",
+      },
+      physical,
+      (key) => key === "generic",
+      true,
+    ),
+  );
+  assert.doesNotThrow(() =>
+    checkInput(
+      data,
+      {
+        ...manufacturer,
+        brandId: "",
+        brandReason: "none",
+        sku: "",
+        skuReason: "internal",
+      },
+      physical,
+      (key) => key === "in_house",
+      true,
+    ),
+  );
+  assert.throws(
+    () =>
+      checkInput(
+        data,
+        {
+          ...manufacturer,
+          brandId: "",
+          brandReason: "none",
+          sku: "",
+          skuReason: "generic",
+        },
+        physical,
+        () => false,
+        true,
+      ),
+    /Invalid exemption/,
+  );
+  assert.doesNotThrow(() =>
+    checkInput(
+      data,
+      { ...manufacturer, sku: "FIXTURE-001", skuReason: "" },
+      physical,
+      () => true,
+      true,
+    ),
+  );
+  for (const reason of ["generic", "internal"])
+    assert.doesNotThrow(() =>
+      checkInput(
+        data,
+        {
+          ...manufacturer,
+          brandId: "",
+          brand: "",
+          brandReason: reason,
+          sku: "",
+          skuReason: "",
+        },
+        physical,
+        () => true,
+        true,
+      ),
+    );
+  assert.throws(
+    () =>
+      checkInput(
+        data,
+        {
+          ...manufacturer,
+          brandId: "",
+          brand: "",
+          brandReason: "none",
+          sku: "",
+          skuReason: "none",
+        },
+        physical,
+        () => true,
+        true,
+      ),
+    /Missing identity/,
+  );
 });
 test("selective restoration is append-only, reversible and never revalidates", (t) => {
   const { repo, update, restore, c } = fixture(t);
