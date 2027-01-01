@@ -30,6 +30,10 @@ La 0.3.0 fournit déjà le dictionnaire, les sources et l’aperçu FR/EN néces
 
 **Intervention technique CI publique (hors jalon fonctionnel)** — ✅ Commit `794af01`; run public `53120463339` vert, six jobs réussis, onze parcours Electron par plateforme. Stabilisation Electron, compilation unique des parcours UI, suppression de DEP0190 et séparation CI légère / qualification manuelle. Aucun travail fonctionnel 1.0.0 n’est engagé.
 
+### 0.11.0 · maturité du catalogue et recette locale
+
+Le diagnostic fonctionnel de préparation couvre le parcours catalogue et propose une recette pilote de 30 à 50 références réelles, avec jeux synthétiques distincts de 1 000 et 10 000 références pour établir des mesures avant de fixer des seuils. La phase de packaging anticipe une partie de la distribution : produire un bundle local macOS ARM64 pour permettre cette recette, sans release officielle, DMG ni changement de version ou de schéma. L’architecture TypeScript/Vite reste en place; `@electron/packager` assemble le `.app`, et le stockage packagé est isolé de l’environnement de développement. La qualification effective et les limitations de cette phase sont consignées dans [la recette macOS locale](docs/packaging-macos-local.md).
+
 ### Recette 0.4.0 · Étape 1 terminée
 
 Sur macOS arm64, 96 tests métier, compilation et cinq parcours Electron réussis. Le [parcours PDF](tests/pdf-window.cjs) utilise un profil temporaire et simule le choix de destination du dialogue natif. La génération Electron et l’écriture des fichiers sont réelles. Contrôle indépendant avec pypdf et Poppler des deux A4 FR/EN de la démo X8, référence DEMO-001, révision 2, statut « À vérifier », 127 dB SPL, 8 Ω et 12 kg. Schéma 8 inchangé à cette étape.

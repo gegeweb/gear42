@@ -22,7 +22,7 @@ Les exemples et données de démonstration sont fictifs. Les catalogues et médi
 
 Le jalon 0.10.0 a clôturé la qualification automatisée documentée dans [la feuille de qualification](docs/feuille-0.10.md). Le workflow a réussi ses six jobs sur macOS 26 ARM64, Windows Server 2025 x64 et Ubuntu 24.04 x64, avec onze parcours Electron sur chaque runner. Une recette locale est également documentée sur macOS 27.3 ARM64.
 
-Ces résultats qualifient les versions, architectures, runners et parcours effectivement testés. Ils ne constituent pas une promesse de compatibilité pour d’autres versions d’OS, distributions Linux, architectures ou configurations. Le coffre système, les installations sur postes utilisateurs et les intégrations natives restent à valider manuellement. Aucun paquet installable, signature ou mécanisme de mise à jour n’est actuellement fourni.
+Ces résultats qualifient les versions, architectures, runners et parcours effectivement testés. Ils ne constituent pas une promesse de compatibilité pour d’autres versions d’OS, distributions Linux, architectures ou configurations. Le coffre système, les installations sur postes utilisateurs et les intégrations natives restent à valider manuellement. Une procédure expérimentale peut produire un bundle macOS ARM64 local pour la recette; aucun installateur, signature Developer ID, notarisation ou mécanisme de mise à jour n’est fourni.
 
 ## Lancer depuis les sources
 
@@ -34,6 +34,14 @@ npm start
 ```
 
 `npm start` compile puis lance Electron depuis la copie du dépôt. Les catalogues sont conservés dans le répertoire `userData` d’Electron. Créez un catalogue de démonstration pour essayer l’application; n’utilisez pas de données réelles dans les tests ou rapports publics.
+
+Sur macOS ARM64, `npm run package:macos` compile et produit un bundle local
+`release/local/Gear42-darwin-arm64/Gear42.app` non signé par Gear42. Il se
+lance depuis le Finder sans Node.js installé séparément. Ses données sont
+isolées dans `~/Library/Application Support/Gear42/Packaged/`; aucun catalogue
+ni identifiant de l’application de développement n’est transféré. Cette
+procédure expérimentale et ses limites sont décrites dans
+[la recette de packaging locale](docs/packaging-macos-local.md).
 
 ## Tests et qualification
 

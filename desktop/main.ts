@@ -37,6 +37,7 @@ import { Service, Locale, DemoState, WindowState } from "./service";
 import { EnrichmentSecrets, credentialsPath } from "./enrichment-secrets";
 import { EnrichmentPreferences } from "./enrichment-preferences";
 import { fieldIds } from "./presentation";
+import { packagedSessionDataPath, packagedUserDataPath } from "./app-paths";
 import {
   contentHash,
   extractWithOpenAI,
@@ -49,6 +50,14 @@ import {
   type PropertyTarget,
 } from "./enrichment";
 app.setName("Gear42");
+if (app.isPackaged) {
+  const appData = app.getPath("appData");
+  const userData = packagedUserDataPath(appData);
+  const sessionData = packagedSessionDataPath(appData);
+  mkdirSync(sessionData, { recursive: true });
+  app.setPath("userData", userData);
+  app.setPath("sessionData", sessionData);
+}
 app.whenReady().then(() => {
   const root = join(app.getPath("userData"), "catalogs");
   const repo = new SQLite(root);

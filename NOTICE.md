@@ -12,6 +12,8 @@ de licence ni les notices que les distributions doivent conserver.
   Electron. Une distribution Electron inclut également Chromium, Node.js et
   d’autres composants avec leurs propres notices. Consulter et conserver le
   répertoire de notices livré avec la version exacte du runtime redistribué.
+- **@electron/packager 20.3.1** — © Electron contributors; BSD-2-Clause.
+  Outil de développement utilisé uniquement pour assembler le bundle local.
 - **PDF.js** — © Mozilla et contributeurs; Apache-2.0. Conserver la licence
   Apache-2.0 et les notices amont incluses dans `pdfjs-dist`.
 - **@office-kit/xlsx** — MIT; conserver le texte MIT fourni par le paquet.
