@@ -28,7 +28,7 @@ La 0.3.0 fournit déjà le dictionnaire, les sources et l’aperçu FR/EN néces
 | 1.0.0 · prévu                                                                          | Stabilisation et préparation à la diffusion                                                                                                          | Rejouer le parcours complet sur les plateformes retenues et publier les limites de support.                                                               |
 | V2 envisagée                                                                           | Traitement d’enrichissement par lots, médiathèque, gestion documentaire, collections, catalogues PDF, bibliothèque logistique et plans de chargement | Réutiliser les identités, images, preuves, modèles de fiche et révisions déjà conservés.                                                                  |
 
-**Intervention technique CI publique (hors jalon fonctionnel)** — Stabilisation Electron, compilation unique des parcours UI, suppression de DEP0190 et séparation CI légère / qualification manuelle : implémentation locale en cours de validation multiplateforme. Aucun travail fonctionnel 1.0.0 n’est engagé.
+**Intervention technique CI publique (hors jalon fonctionnel)** — ✅ Commit `794af01`; run public `53120463339` vert, six jobs réussis, onze parcours Electron par plateforme. Stabilisation Electron, compilation unique des parcours UI, suppression de DEP0190 et séparation CI légère / qualification manuelle. Aucun travail fonctionnel 1.0.0 n’est engagé.
 
 ### Recette 0.4.0 · Étape 1 terminée
 
