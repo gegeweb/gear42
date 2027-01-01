@@ -58,6 +58,13 @@ async function run(en) {
     w.setDefaultTimeout(5000);
     const click = (page, name) =>
       page.getByRole("button", { name, exact: true }).click();
+    const close = async (page, name) => {
+      const closed = page.waitForEvent("close");
+      await click(page, name).catch((error) => {
+        if (!page.isClosed()) throw error;
+      });
+      await closed;
+    };
     if (en)
       await w.locator("select").first().selectOption({ label: "Technique 8" });
     else {
@@ -138,7 +145,7 @@ async function run(en) {
         .filter({ hasText: "127 dB SPL" })
         .waitFor();
     }
-    await click(sheet, en ? "Close" : "Fermer");
+    await close(sheet, en ? "Close" : "Fermer");
     if (en) {
       await click(w, "Reset");
       await click(w, "Speakers");
@@ -149,7 +156,7 @@ async function run(en) {
         .locator(".reading .prose")
         .filter({ hasText: /127\s+dB SPL\s+16/ })
         .waitFor({ timeout: 5000 });
-      await click(again, "Close");
+      await close(again, "Close");
     }
     if (!en) {
       await click(w, "EN");
