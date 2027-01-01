@@ -11,7 +11,7 @@ Catalogue de références techniques pour les métiers du spectacle, y compris l
 
 ## État du projet
 
-**Jalon 0.10.0 · qualification en cours** — Le socle vise macOS, Windows et Linux. La [feuille de qualification](docs/feuille-0.10.md) décrit les chemins, SQLite, les secrets, les formats d’échange, les dépendances, les mesures à relever et la portée des preuves. Une CI multiplateforme exécute tests métier, build et parcours Electron; ses résultats ne sont pas encore disponibles dans cette recette. La validation locale antérieure 0.9.0 a été faite sur macOS arm64. Voir aussi le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md) et la [feuille de route](ROADMAP.md).
+**Jalon 0.10.0 · qualification en cours** — Le run [GitHub Actions 53061281066](https://github.com/gegeweb/gear42/actions/runs/53061281066) est vert sur macOS 26 ARM64, Windows Server 2025 x64 et Ubuntu 24.04 x64 : tests métier, compilation et onze parcours Electron par runner. Le coffre OS réel et les installations sur postes utilisateurs restent à vérifier manuellement; le test d’enrichissement utilise uniquement un serveur local et des secrets fictifs en mémoire. Les versions, mesures et limites figurent dans la [feuille de qualification](docs/feuille-0.10.md). Le jalon n’est pas clôturé. Voir aussi le [dossier technique](docs/architecture.md), les [choix fonctionnels](docs/conception.md) et la [feuille de route](ROADMAP.md).
 
 La recette locale 0.8 a validé 131 tests métier et dix parcours Electron sur macOS arm64 ; les mesures et la portée des tests sont consignées dans [la feuille 0.8](docs/feuille-0.8.md). La clôture est enregistrée localement par commit et tag annoté `v0.8.0`, sans publication distante.
 
