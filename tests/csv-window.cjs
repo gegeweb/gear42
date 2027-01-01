@@ -17,6 +17,8 @@ async function run() {
   try {
     let page = await app.firstWindow();
     let mainPage = page;
+    await page.bringToFront();
+    await page.waitForFunction(() => document.hasFocus());
     page.setDefaultTimeout(6000);
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();

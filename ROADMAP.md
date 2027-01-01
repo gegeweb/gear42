@@ -28,6 +28,8 @@ La 0.3.0 fournit déjà le dictionnaire, les sources et l’aperçu FR/EN néces
 | 1.0.0 · prévu                                                                          | Stabilisation et préparation à la diffusion                                                                                                          | Rejouer le parcours complet sur les plateformes retenues et publier les limites de support.                                                               |
 | V2 envisagée                                                                           | Traitement d’enrichissement par lots, médiathèque, gestion documentaire, collections, catalogues PDF, bibliothèque logistique et plans de chargement | Réutiliser les identités, images, preuves, modèles de fiche et révisions déjà conservés.                                                                  |
 
+**Intervention technique CI publique (hors jalon fonctionnel)** — Stabilisation Electron, compilation unique des parcours UI, suppression de DEP0190 et séparation CI légère / qualification manuelle : implémentation locale en cours de validation multiplateforme. Aucun travail fonctionnel 1.0.0 n’est engagé.
+
 ### Recette 0.4.0 · Étape 1 terminée
 
 Sur macOS arm64, 96 tests métier, compilation et cinq parcours Electron réussis. Le [parcours PDF](tests/pdf-window.cjs) utilise un profil temporaire et simule le choix de destination du dialogue natif. La génération Electron et l’écriture des fichiers sont réelles. Contrôle indépendant avec pypdf et Poppler des deux A4 FR/EN de la démo X8, référence DEMO-001, révision 2, statut « À vérifier », 127 dB SPL, 8 Ω et 12 kg. Schéma 8 inchangé à cette étape.

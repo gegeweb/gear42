@@ -13,11 +13,24 @@ if (!command) {
 }
 
 const executable = process.platform === "win32" ? command + ".cmd" : command;
-const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
-const npmVersion = spawnSync(npmCommand, ["--version"], {
-  encoding: "utf8",
-  shell: process.platform === "win32",
-});
+function findNpmCli() {
+  return (
+    process.env.npm_execpath ||
+    process.env.PATH.split(path.delimiter)
+      .map((directory) =>
+        path.join(directory, "node_modules", "npm", "bin", "npm-cli.js"),
+      )
+      .find((candidate) => fs.existsSync(candidate))
+  );
+}
+const npmCli = process.platform === "win32" ? findNpmCli() : undefined;
+const npmVersion = spawnSync(
+  process.platform === "win32" && npmCli ? process.execPath : "npm",
+  process.platform === "win32" && npmCli
+    ? [npmCli, "--version"]
+    : ["--version"],
+  { encoding: "utf8" },
+);
 const environment = JSON.stringify(
   {
     os: process.platform,
@@ -47,9 +60,16 @@ async function run() {
   const log = fs.createWriteStream(path.join(logRoot, logName));
   log.write(environment + "\n");
   const started = performance.now();
-  const child = spawn(executable, args, {
+  let childCommand = executable;
+  let childArgs = args;
+  if (process.platform === "win32" && command === "npm") {
+    if (!npmCli)
+      throw new Error("Unable to locate the npm CLI without a shell");
+    childCommand = process.execPath;
+    childArgs = [npmCli, ...args];
+  }
+  const child = spawn(childCommand, childArgs, {
     stdio: ["inherit", "pipe", "pipe"],
-    shell: process.platform === "win32",
   });
   child.stdout.on("data", (chunk) => {
     process.stdout.write(chunk);

@@ -44,7 +44,7 @@ npm run build
 npm run test:ui:all
 ```
 
-Le dernier script exécute le parcours Electron général et dix parcours spécialisés. Sous Linux sans session graphique, lancer `xvfb-run -a npm run test:ui:all`. Les résultats détaillés, les limites et la matrice effectivement exécutée sont consignés dans [docs/feuille-0.10.md](docs/feuille-0.10.md). Les tests CI n’équivalent pas à une validation manuelle sur un poste utilisateur.
+Le dernier script compile une fois puis exécute le parcours Electron général et dix parcours spécialisés. Chaque commande `npm run test:ui:<parcours>` reste autonome et compile avant son scénario. Sous Linux sans session graphique, lancer `xvfb-run -a npm run test:ui:all`. Les niveaux de CI, le déclenchement de qualification et les protections attendues sont décrits dans [docs/qualification-publique.md](docs/qualification-publique.md); la matrice 0.10.0 d’origine reste dans [docs/feuille-0.10.md](docs/feuille-0.10.md). Les tests CI n’équivalent pas à une validation manuelle sur un poste utilisateur.
 
 ## Objectifs et feuille de route
 

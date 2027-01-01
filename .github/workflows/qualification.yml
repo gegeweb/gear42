@@ -1,8 +1,6 @@
 name: Qualification multiplateforme
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -10,18 +8,17 @@ permissions:
 
 jobs:
   build-and-tests:
-    name: Métier et compilation · ${{ matrix.os }} · Node ${{ matrix.node }}
+    name: Métier et compilation · ${{ matrix.os }} · Node 24.24.0
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [macos-26, windows-2025, ubuntu-24.04]
-        node: [24.24.0]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24.24.0
           cache: npm
       - run: npm install --global npm@11.6.2
       - run: |
@@ -34,9 +31,9 @@ jobs:
       - run: node scripts/measure-qualification.cjs npm test
       - run: node scripts/measure-qualification.cjs npm run build
       - if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: qualification-${{ runner.os }}-node-${{ matrix.node }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: qualification-${{ runner.os }}-node-24.24.0-${{ github.run_id }}-${{ github.run_attempt }}
           path: .qualification-logs/*.log
           include-hidden-files: true
           if-no-files-found: warn
@@ -50,8 +47,8 @@ jobs:
       matrix:
         os: [macos-26, windows-2025, ubuntu-24.04]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24.24.0
           cache: npm
@@ -65,14 +62,15 @@ jobs:
       - run: |
           node -e "const fs=require('node:fs'); const electron=require('electron'); if(!fs.existsSync(electron)) throw new Error('Electron runtime install is incomplete: '+electron)" 2>&1 | tee .qualification-logs/electron-runtime-install.log
         shell: bash
+      - run: node scripts/measure-qualification.cjs npm run build
       - if: runner.os != 'Linux'
-        run: node scripts/measure-qualification.cjs npm run test:ui:all
+        run: node scripts/measure-qualification.cjs npm run test:ui:compiled
       - if: runner.os == 'Linux'
-        run: dbus-run-session -- bash -lc 'eval "$(printf "" | gnome-keyring-daemon --unlock --components=secrets)"; xvfb-run -a node scripts/measure-qualification.cjs npm run test:ui:all'
+        run: dbus-run-session -- bash -lc 'eval "$(printf "" | gnome-keyring-daemon --unlock --components=secrets)"; xvfb-run -a node scripts/measure-qualification.cjs npm run test:ui:compiled'
       - if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: qualification-ui-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: qualification-ui-${{ runner.os }}-node-24.24.0-${{ github.run_id }}-${{ github.run_attempt }}
           path: .qualification-logs/*.log
           include-hidden-files: true
           if-no-files-found: warn
