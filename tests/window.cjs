@@ -26,7 +26,12 @@ async function test() {
       if (w === catalog && ["Consulter", "View"].includes(name))
         return openSheet(action);
       if (w !== catalog && ["Fermer", "Close"].includes(name)) {
-        await Promise.all([w.waitForEvent("close"), action()]);
+        const page = w;
+        const closed = page.waitForEvent("close");
+        await action().catch((error) => {
+          if (!page.isClosed()) throw error;
+        });
+        await closed;
         w = catalog;
         return;
       }
