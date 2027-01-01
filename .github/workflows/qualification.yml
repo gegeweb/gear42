@@ -18,8 +18,8 @@ jobs:
         os: [macos-26, windows-2025, ubuntu-24.04]
         node: [24.24.0]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           cache: npm
@@ -34,10 +34,11 @@ jobs:
       - run: node scripts/measure-qualification.cjs npm test
       - run: node scripts/measure-qualification.cjs npm run build
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: qualification-${{ runner.os }}-node-${{ matrix.node }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .qualification-logs/*.log
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
 
@@ -49,8 +50,8 @@ jobs:
       matrix:
         os: [macos-26, windows-2025, ubuntu-24.04]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.24.0
           cache: npm
@@ -69,9 +70,10 @@ jobs:
       - if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/measure-qualification.cjs npm run test:ui:all
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: qualification-ui-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .qualification-logs/*.log
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14

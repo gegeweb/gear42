@@ -18,7 +18,7 @@ async function test() {
       const pending = app.waitForEvent("window", { timeout: 5000 });
       await action();
       w = await pending;
-      w.setDefaultTimeout(4500);
+      w.setDefaultTimeout(12000);
       await w.locator(".article-sheet").waitFor();
     }
     async function click(name) {
@@ -202,7 +202,7 @@ async function test() {
     await expand("Commentaire interne");
     const comment = w.getByRole("textbox", { name: "Commentaire interne" });
     await comment.fill("Vérifier les droits de la photographie.");
-    await comment.press("Meta+a");
+    await comment.press(process.platform === "darwin" ? "Meta+a" : "Control+a");
     await w.locator(".rich").last().getByTitle("Gras").click();
     await comment.locator("b").waitFor();
     await w

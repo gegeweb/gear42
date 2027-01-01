@@ -635,13 +635,13 @@ test("v3 · two connections, busy writer, stale draft and independent saves", (t
     join(require("node:os").tmpdir(), "gear42-revisions-"),
   );
   const path = join(folder, "test.db");
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   const first = new DatabaseSync(path),
     second = new DatabaseSync(path);
   t.after(() => {
     first.close();
     second.close();
   });
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   first.exec(ddl);
   second.exec(
     "PRAGMA foreign_keys=ON;PRAGMA recursive_triggers=ON;PRAGMA busy_timeout=0",

@@ -429,6 +429,7 @@ test("concurrent relationship drafts reject the stale writer without losing the 
     /Stale relationship draft/,
   );
   assert.equal(secondService.open(c.id).relationships[0].note, "First edit");
+  secondRepo.close();
 });
 test("duplicate copies selected groups, leaves identifiers behind and isolates local uses", (t) => {
   const { repo, service, c, create } = fixture(t);

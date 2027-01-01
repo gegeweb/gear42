@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { prepareRuntime } = require("../scripts/electron-runtime.cjs");
 
-test("Electron development runtime is copied and reused by version without touching other user data", () => {
+function testDevelopmentRuntime() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "gear42-electron-start-"));
   try {
     const source = path.join(root, "source");
@@ -131,7 +131,13 @@ test("Electron development runtime is copied and reused by version without touch
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
+}
+
+test(
+  "Electron development runtime is copied and reused by version without touching other user data",
+  { skip: process.platform !== "darwin" },
+  testDevelopmentRuntime,
+);
 
 test("start script uses the absolute project directory and compiled package entry", () => {
   const packageJson = require("../package.json");

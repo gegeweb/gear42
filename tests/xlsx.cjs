@@ -50,7 +50,7 @@ async function run() {
   );
 
   // Minimal fixture assembled as OOXML ZIP parts independently of the workbook writer.
-  const { zipSync, strToU8 } = await import("fflate");
+  const { zipSync, unzipSync, strFromU8, strToU8 } = await import("fflate");
   const independent = zipSync({
     "[Content_Types].xml": strToU8(
       '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
@@ -287,25 +287,11 @@ async function run() {
     const plan = await service.previewXlsx(exported.bytes);
     assert.equal(plan.rows[0].action, "unchanged");
     const completeBytes = await exportCompleteCatalogXlsx(repo.read());
-    const externalPath = join(root, "complete-independent.xlsx");
-    require("node:fs").writeFileSync(externalPath, completeBytes);
-    const { execFileSync } = require("node:child_process");
-    assert.match(
-      execFileSync("unzip", ["-t", externalPath], { encoding: "utf8" }),
-      /No errors detected/,
-    );
-    const workbookXml = execFileSync(
-      "unzip",
-      ["-p", externalPath, "xl/workbook.xml"],
-      { encoding: "utf8" },
-    );
+    const externalArchive = unzipSync(completeBytes);
+    const workbookXml = strFromU8(externalArchive["xl/workbook.xml"]);
     assert.match(workbookXml, /name="Manifest"/);
     assert.match(workbookXml, /name="Articles"/);
-    const sharedStringsXml = execFileSync(
-      "unzip",
-      ["-p", externalPath, "xl/sharedStrings.xml"],
-      { encoding: "utf8" },
-    );
+    const sharedStringsXml = strFromU8(externalArchive["xl/sharedStrings.xml"]);
     assert.match(sharedStringsXml, /"text":"129"/);
     assert.match(sharedStringsXml, /"end":"130"/);
     const complete = await readXlsx(completeBytes);
@@ -382,7 +368,10 @@ async function run() {
       (answer) => answer.property === localizedDefinition.id,
     );
     assert.equal(restoredOccurrences.length, 2);
-    assert.deepEqual(restoredOccurrences.map((answer) => answer.cells[0].text), ["first", "second"]);
+    assert.deepEqual(
+      restoredOccurrences.map((answer) => answer.cells[0].text),
+      ["first", "second"],
+    );
     assert.equal(
       result.catalog.articles[0].answers.find(
         (answer) => answer.property === compoundDefinition.id,

@@ -96,7 +96,9 @@ async function run(en) {
       en ? "Insert property" : "Insérer une propriété",
     );
     await sheet.locator(".rich [contenteditable=true]").first().click();
-    await sheet.keyboard.press("Meta+End");
+    await sheet.keyboard.press(
+      process.platform === "darwin" ? "Meta+End" : "Control+End",
+    );
     await insert.selectOption({ label: en ? "Maximum SPL" : "SPL maximal" });
     if (en) await insert.selectOption({ label: "Outputs · Sum" });
 
