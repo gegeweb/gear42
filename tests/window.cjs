@@ -720,7 +720,6 @@ async function test() {
     await click("View");
     await tab("Logistics");
     await w.getByText("13.75 kg", { exact: true }).first().waitFor();
-    await click("Close");
     await app.close();
     app = await launch();
     catalog = w = await app.firstWindow();
