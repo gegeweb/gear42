@@ -59,7 +59,7 @@ Une exécution CI ne remplace pas la recette manuelle des intégrations système
 
 ## Historique Git et exclusions
 
-L’audit a parcouru les 15 commits accessibles depuis les branches et tags, soit 417 objets blob. Les motifs de clés privées, clés AWS, jetons GitHub et clés OpenAI n’ont trouvé aucune correspondance. Deux correspondances au motif générique `token` proviennent des jetons de révision de catalogue dans `tests/catalog-items.cjs` et `tests/xlsx.cjs`; ce ne sont pas des identifiants d’accès. Aucun nom de fichier `.env`, base de données ou clé privée n’apparaît dans les objets suivis.
+À `44a97ea`, l’audit a parcouru les 17 commits accessibles depuis les branches et tags, soit 421 objets blob. Les motifs de clés privées, clés AWS, jetons GitHub et clés OpenAI n’ont trouvé aucune correspondance. Deux correspondances au motif générique `token` proviennent des jetons de révision de catalogue dans `tests/catalog-items.cjs` et `tests/xlsx.cjs`; ce ne sont pas des identifiants d’accès. Aucun nom de fichier `.env`, base de données ou clé privée n’apparaît dans les objets suivis.
 
 `.gitignore` exclut `node_modules/`, `dist/`, `release/`, les `.env*`, `.tools/`, `.qualification-logs/`, `media/`, `exports/`, `catalogs/`, `*.sqlite*` et `.DS_Store`. `git check-ignore` a confirmé les motifs secrets et générés; l’état local montre les dépendances, bundles, outils, exports et fichiers système ignorés. Le fichier `AGENTS.md` conserve sa modification locale préexistante et reste hors index.
 
