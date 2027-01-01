@@ -1,5 +1,7 @@
 # Gear42 0.1.0 · Proposition technique
 
+> **Note de portée (2027-01-01).** Ce dossier conserve l’architecture historique et les propositions de jalons déjà documentées. Les passages qui décrivent une base SQLite par catalogue ne sont pas la cible actuelle. Le mainteneur a validé le référentiel commun et les catalogues logiquement distincts; voir le [dossier d’architecture cible](architecture-referentiel-commun.md). Cette cible n’est pas implémentée et ne qualifie aucun moteur autre que SQLite.
+
 ## Frontières et cycle de vie
 
 Vite compile React pour une page locale. Le processus principal Electron possède les fenêtres, les menus et le répertoire utilisateur. Une passerelle preload isolée expose des opérations nommées, sans accès générique à IPC, Node ou SQL. Le processus principal vérifie la fenêtre émettrice et les arguments. Le rendu reçoit des instantanés sérialisables. Il conserve la sélection par UUID et une copie de travail temporaire pour chaque fenêtre article.

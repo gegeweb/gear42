@@ -2,7 +2,7 @@
 
 ## Produit et architecture
 
-Gear42, org.gegeweb.gear42. Application de bureau Electron, TypeScript, React, Vite et SQLite. Cibles macOS, Windows, Linux. Prévoir SQL Server et MariaDB via adaptateurs. Séparer moteur principal et sources de synchronisation. Catalogues indépendants avec base, médiathèque et préférences propres. Pas de gestion de parc initiale. Un article représente une référence, jamais un exemplaire physique.
+Gear42, org.gegeweb.gear42. Application de bureau Electron, TypeScript, React, Vite et SQLite. Cibles macOS, Windows, Linux. Un article représente une référence technique, jamais un exemplaire physique individualisé. La gestion de stock et de parc est définitivement exclue. **Décision validée :** cible à référentiel commun et catalogues logiquement distincts; identité et données techniques fondamentales communes, appartenance et associations contextuelles. Cette architecture n’est pas implémentée : les catalogues actuels sont autonomes. SQLite reste le moteur par défaut; une ouverture à d’autres moteurs relationnels est une exigence de conception, pas un support actuel. Voir [l’architecture cible](architecture-referentiel-commun.md).
 
 ## Identité et interface
 
@@ -19,15 +19,15 @@ Les identifiants techniques sont des UUID sans préfixe métier. Les codes DEMO-
 
 Marque, modèle, désignation et référence fabricant (SKU) sont distincts. La désignation est obligatoire dans la langue de référence du catalogue. Les traductions sont facultatives. En l’absence de traduction dans la langue demandée, utiliser la désignation de référence. Le titre automatique associe marque et modèle, ou affiche le modèle seul sans marque. En l’absence de modèle, il reprend la désignation seule.
 
-L’UUID technique reste stable. Chaque catalogue attribue automatiquement une référence interne séquentielle, unique et immuable. Le code article, unique dans le catalogue, est généré automatiquement selon un masque configurable au niveau du catalogue. Il reste modifiable manuellement avec historique des changements.
+Dans la cible, l’identité technique stable est indépendante des appartenances. Chaque appartenance attribue automatiquement une référence interne séquentielle, unique et immuable dans son catalogue. Le code article, unique dans le catalogue, est généré selon le masque du catalogue et conserve son historique. Aujourd’hui, UUID et référence interne sont stockés dans chaque base de catalogue autonome.
 
 Les marques et les familles disposent de codes courts configurables, utilisables dans les masques de génération. Pour un article existant, la régénération du code est toujours volontaire. Chaque ancien code reste un alias de recherche réservé à son article dans le catalogue, même après archivage.
 
-Le SKU fabricant principal est requis à la validation sauf exception motivée. Plusieurs références fabricant alternatives sont possibles. Les anciens SKU restent consultables dans l’historique et utilisables pour retrouver l’article. Le SKU est unique par marque sauf exception. Les références fournisseurs relèvent des références externes multiples et restent distinctes des références fabricant.
+Le SKU fabricant principal est requis à la validation d’une référence de marque fabricant. Il reste facultatif pour une identification Générique ou Fabrication interne. Plusieurs références fabricant alternatives sont possibles. Les anciens SKU restent consultables dans l’historique et utilisables pour retrouver l’article. Le SKU est unique par marque sauf exception. Les références fournisseurs relèvent des références externes multiples et restent distinctes des références fabricant. Les données validées des anciens catalogues sont conservées; une nouvelle validation applique cette règle.
 
 Chaque catalogue centralise ses sources externes. Un article peut avoir plusieurs références auprès d’une même source. Chaque référence peut comporter une URL et un commentaire interne facultatifs. Déclarer une référence obsolète conserve sa valeur, sa source et ses informations associées.
 
-La marque est requise à la validation sauf exception motivée. Chaque catalogue dispose d’un référentiel multilingue de mots-clés commun à tous ses articles. Les mots-clés publics peuvent figurer dans les publications publiques. Les mots-clés internes en sont exclus dans toutes les langues. Les nouveaux catalogues proposent par défaut « Générique » et « Fabrication interne ».
+Une marque fabricant réelle ou le statut explicite Générique/Fabrication interne est requis à la validation. Les mots-clés associés doivent exister pour ces deux statuts. Chaque catalogue dispose d’un référentiel multilingue de mots-clés commun à tous ses articles. Les mots-clés publics peuvent figurer dans les publications publiques. Les mots-clés internes en sont exclus dans toutes les langues. Les nouveaux catalogues proposent par défaut « Générique » et « Fabrication interne ».
 
 La fiche commence en Brouillon. Les autres statuts internes sont « À vérifier » et « Validé ». La validation est volontaire et indépendante du taux de complétude. Toute modification significative enregistrée sur une fiche validée la fait automatiquement repasser au statut « À vérifier ». Conserver la date de la dernière validation dans l’historique.
 
@@ -41,7 +41,7 @@ Familles par parent_id nullable, racine au niveau 1, sans limite métier, cycles
 
 Matériel, conditionnement et ensemble sont des articles. Associations PACKAGED_IN, HAS_ACCESSORY, REQUIRES, COMPATIBLE_WITH, COMPOSED_OF, REPLACES, ALTERNATIVE_TO et VARIANT_OF. Inverse déduit. Compatibilité et alternative symétriques. Variantes à parent unique, ensembles imbriqués sans cycle, poids calculé avec surcharge manuelle. Groupes de dépendances alternatives.
 
-Largeur × hauteur × profondeur en mm à la saisie et au stockage, cm en présentation pour les flight-cases. Poids net et brut en kg. Capacité entière positive portée par l’association. Configurations mixtes multiples avec quantités. Conserver poids brut calculé et mesuré, priorité au mesuré. Calculateur avec arrondi du nombre de colis au supérieur et mention des colis partiels. Les données absentes ne valent pas zéro.
+Largeur × hauteur × profondeur (L × H × P) en mm à la saisie et au stockage, cm en présentation pour les flight-cases. Poids net et brut en kg. Capacité entière positive portée par l’association de conditionnement. Configurations mixtes multiples avec quantités. Ces quantités sont contextuelles; aucune quantité n’appartient à la référence article. Conserver poids brut calculé et mesuré, priorité au mesuré. Calculateur avec arrondi du nombre de colis au supérieur et mention des colis partiels. Les données absentes ne valent pas zéro.
 
 Exemple fourni X8, L-Acoustics, DEMO-001, 250 × 424 × 264 mm, 12 kg, 8 Ω, 129 dB, 100°, retour 35°, 60 Hz à 20 kHz. FLY/X8X2+LYRES contient 2 X8, 56,5 kg chargé, volume 0,2304 m³. Ordre des cotes du colis 60 × 64 × 60 cm à confirmer. Test pour 8 X8 : 4 colis, 226 kg bruts, 96 kg nets, 0,9216 m³.
 
@@ -61,7 +61,7 @@ PDF prioritaire avec prévisualisation et modèles fournis, fiche A4 individuell
 
 ## Architecture et persistance
 
-Les décisions ci-dessus restent la référence. Le [dossier technique](architecture.md) décrit leur traduction proposée, le périmètre du prototype et les extensions à valider.
+La décision de référentiel commun, la frontière applicative, les options d’adaptateurs relationnels, la migration, les sauvegardes, les menus et le mapping des imports sont détaillés dans [l’architecture cible](architecture-referentiel-commun.md). Le [dossier technique historique](architecture.md) conserve les propositions et schémas de ses jalons d’origine; ses sections anciennes sur des catalogues physiquement séparés ne décrivent pas la cible désormais validée.
 
 ## Proposition visuelle · Fiche article 0.2
 

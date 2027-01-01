@@ -1,5 +1,18 @@
 # Gear42 — Instructions de développement
 
+## Principes fondateurs du produit
+
+- Gear42 gère des catalogues et référentiels de références techniques; l’enrichissement assisté et la production documentaire sont des fonctions centrales.
+- Une référence décrit un produit ou un élément immatériel, jamais un exemplaire physique individualisé.
+- La gestion de stock et de parc est définitivement hors périmètre, y compris les quantités possédées/disponibles, mouvements, achats/ventes et suivi par numéro de série.
+- Une référence n’a aucune quantité intrinsèque. Les capacités de conditionnement, compositions et simulations portent des quantités contextuelles et ne décrivent jamais la possession.
+- Une fiche matérielle complète exige un code, une désignation, une famille principale, un poids net et trois dimensions positives; une marque fabricant réelle exige un SKU, tandis que Générique et Fabrication interne peuvent rester sans SKU.
+- Les données techniques fondamentales ont vocation à être partagées entre catalogues utilisant la même référence; les associations peuvent être propres à chaque catalogue.
+- La cible validée est un référentiel commun avec des catalogues logiquement distincts. SQLite reste le moteur par défaut; les autres moteurs relationnels ne sont pas réputés pris en charge avant implémentation et qualification.
+- Les associations entre références sont limitées à un catalogue et à ses références actives. Une appartenance ou activation ne décrit jamais une possession ou une disponibilité.
+- L’interopérabilité avec les ERP et systèmes tiers est une orientation future. Ces systèmes conservent leurs propres responsabilités métier, notamment stock, parc, tarifs et comptabilité.
+- CSV et XLSX sont les formats tabulaires actuellement pris en charge; ODS est une orientation validée mais non implémentée, et XLS binaire est exclu. Ne pas annoncer un format ou moteur avant qualification.
+
 ## Prise de connaissance du projet
 
 Lire `README.md`, `docs/conception.md` et `ROADMAP.md` avant de commencer.
@@ -112,6 +125,8 @@ L'exécution autonome ne doit s'arrêter que dans les situations suivantes :
 - Ne jamais déclarer un test réussi sans exécution effective.
 
 Références : [docs/feuille-0.10.md](docs/feuille-0.10.md) et [docs/qualification-publique.md](docs/qualification-publique.md).
+
+Pour les recettes locales isolées, utiliser les commandes et garanties de [docs/protocole-recette.md](docs/protocole-recette.md). Ne jamais réutiliser de catalogue ou clé API réel; une capture produite n’est pas une inspection visuelle. Conserver les preuves utiles et déclarer les limites des chemins natifs du système.
 
 ### Intégration continue
 
