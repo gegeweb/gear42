@@ -330,7 +330,7 @@ async function test() {
           ({ BrowserWindow }, width) =>
             BrowserWindow.getAllWindows()
               .find((win) => win.webContents.getURL().endsWith("#article"))
-              .setSize(width, 560),
+              .setContentSize(width, 560),
           width,
         );
         await w.waitForFunction((width) => window.innerWidth === width, width);

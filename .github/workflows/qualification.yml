@@ -57,7 +57,7 @@ jobs:
           cache: npm
       - run: npm install --global npm@11.6.2
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libnss3 libxss1 libxtst6 libatspi2.0-0 libsecret-1-0 libgbm1 libasound2t64
+        run: sudo apt-get update && sudo apt-get install -y dbus-x11 gnome-keyring xvfb libgtk-3-0 libnss3 libxss1 libxtst6 libatspi2.0-0 libsecret-1-0 libgbm1 libasound2t64
       - run: |
           mkdir -p .qualification-logs
           npm ci --foreground-scripts 2>&1 | tee .qualification-logs/npm-ci.log
@@ -68,7 +68,7 @@ jobs:
       - if: runner.os != 'Linux'
         run: node scripts/measure-qualification.cjs npm run test:ui:all
       - if: runner.os == 'Linux'
-        run: xvfb-run -a node scripts/measure-qualification.cjs npm run test:ui:all
+        run: dbus-run-session -- bash -lc 'eval "$(printf "" | gnome-keyring-daemon --unlock --components=secrets)"; xvfb-run -a node scripts/measure-qualification.cjs npm run test:ui:all'
       - if: always()
         uses: actions/upload-artifact@v6
         with:
