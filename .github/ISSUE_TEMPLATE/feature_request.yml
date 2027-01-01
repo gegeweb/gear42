@@ -1,0 +1,32 @@
+name: Proposer une fonctionnalité
+description: Décrire un besoin et son contexte
+title: "[Proposition] "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Besoin
+      description: Quel travail ou problème cherchez-vous à résoudre ?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposition
+      description: Décrivez le résultat attendu sans joindre de données privées.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Solutions envisagées
+    validations:
+      required: false
+  - type: checkboxes
+    id: roadmap
+    attributes:
+      label: Périmètre
+      options:
+        - label: J’ai consulté ROADMAP.md et les issues existantes.
+          required: true

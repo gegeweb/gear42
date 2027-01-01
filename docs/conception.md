@@ -6,9 +6,10 @@ Gear42, org.gegeweb.gear42. Application de bureau Electron, TypeScript, React, V
 
 ## Identité et interface
 
-Logo original à roue dentée 42, orange et ivoire en mode sombre, bleu en mode clair. Le mode système suit l’apparence de macOS. La tête de basse reste en archive. Signature exacte dans À propos : « Gear42 — Don't PIMic! ». Thème sombre par défaut, clair et système disponibles. Fond #121212, travail #1B1B1B, panneaux #242424, champs #2D2D2D, texte #F5F5F5, secondaire #B8B8B8, orange #F58232 et sélection #422D20. Boutons orange à texte sombre. Internationalisation FR et EN de l’interface et des propriétés.
+Logo original à roue dentée 42, orange et ivoire en mode sombre, bleu en mode clair. Le mode système suit l’apparence de macOS. La variante vintage a été retirée de l’arborescence active; elle demeure dans l’historique Git conservé. Signature exacte dans À propos : « Gear42 — Don't PIMic! ». Thème sombre par défaut, clair et système disponibles. Fond #121212, travail #1B1B1B, panneaux #242424, champs #2D2D2D, texte #F5F5F5, secondaire #B8B8B8, orange #F58232 et sélection #422D20. Boutons orange à texte sombre. Internationalisation FR et EN de l’interface et des propriétés.
 
 Fenêtre principale à trois volets redimensionnables et masquables. Familles et collections à gauche, liste ou vignettes au centre, inspecteur à droite. Recherche, filtres, tri, sélection multiple et publication. Double-clic pour consulter. Une fenêtre indépendante par article et catalogue, en lecture puis édition explicite avec maintien du contexte, en-tête et actions fixes. Masquer les rubriques vides en consultation. Signaler les modifications non enregistrées. Les maquettes HTML antérieures restent dans la conversation d’origine.
+
 - Lecture : Vue d’ensemble, Technique, Logistique, Associations, Documentation.
 - Édition : Identification, Présentation, Technique, Logistique, Associations, Médias et documents.
 

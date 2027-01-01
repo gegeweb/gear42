@@ -1,0 +1,49 @@
+name: Signaler un bug
+description: Décrire un problème reproductible dans Gear42
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: N’incluez aucune donnée de catalogue réelle, aucun secret ni fichier utilisateur.
+  - type: input
+    id: version
+    attributes:
+      label: Version et commit
+      description: Indiquez la version Gear42 et, si possible, le commit.
+      placeholder: 0.10.0
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Système et architecture
+      placeholder: Ubuntu 24.04 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes de reproduction
+      description: Utilisez un catalogue fictif.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Résultat attendu
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Résultat observé
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Journaux expurgés
+      description: Retirez chemins personnels, identifiants, secrets et données privées.
+    validations:
+      required: false

@@ -15,7 +15,6 @@ Mettre à jour la documentation et tester chaque incrément.
 ## Identité graphique
 
 - Utiliser les logos originaux à roue dentée `gear42-dark.png` et `gear42-light.png` selon le thème effectif.
-- Conserver le logo vintage en archive.
 - Afficher « Gear42 — Don't PIMic! » dans À propos.
 
 ## Architecture et intégrité des données
