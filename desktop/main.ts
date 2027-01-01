@@ -17,6 +17,7 @@ import {
   shell,
   screen,
   safeStorage,
+  nativeImage,
 } from "electron";
 import { join } from "node:path";
 import { basename } from "node:path";
@@ -97,6 +98,10 @@ app.whenReady().then(() => {
       }
     : fetch;
   const lastEnrichmentByArticle = new Map<string, number>();
+  const icon = nativeImage.createFromPath(
+    join(app.getAppPath(), "resources/branding/gear42-icon.png"),
+  );
+  if (!icon.isEmpty() && process.platform === "darwin") app.dock?.setIcon(icon);
   function makeWindow(article = false) {
     const win = new BrowserWindow({
       width: article ? 940 : 1180,
@@ -104,6 +109,7 @@ app.whenReady().then(() => {
       minWidth: article ? 760 : 900,
       minHeight: 560,
       backgroundColor: "#121212",
+      ...(!icon.isEmpty() ? { icon } : {}),
       webPreferences: {
         preload: join(__dirname, "preload.js"),
         sandbox: true,

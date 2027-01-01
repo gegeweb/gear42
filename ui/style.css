@@ -61,6 +61,16 @@ header {
   width: 142px;
   border-radius: 6px;
 }
+.brand {
+  display: block;
+  flex: 0 0 142px;
+  line-height: 0;
+}
+.brand svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
 span,
 section,
 .panes {

@@ -7,6 +7,7 @@ import { receive } from "./session";
 import { identity, designation, displayTitle, reviews } from "./identity";
 import { ArticleDialog } from "./ArticleDialog";
 import { CatalogCSV } from "./CatalogCSV";
+import { Gear42Logo } from "./Gear42Logo";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { Bridge, Catalog, Snapshot, Theme } from "../desktop/service";
@@ -17,8 +18,6 @@ declare global {
   }
 }
 const api = window.gear;
-import darkLogo from "../resources/branding/gear42-dark.png";
-import lightLogo from "../resources/branding/gear42-light.png";
 function App() {
   const exchangeMatch = window.location.hash.match(
     /^#exchange(?:-(import|export)-(csv|xlsx))?$/,
@@ -59,14 +58,7 @@ function App() {
     check([]);
   }
   const theme = c?.theme ?? "dark";
-  const logo = (
-    <picture className="brand">
-      {theme === "system" && (
-        <source media="(prefers-color-scheme: light)" srcSet={lightLogo} />
-      )}
-      <img src={theme === "light" ? lightLogo : darkLogo} alt="Gear42" />
-    </picture>
-  );
+  const logo = <Gear42Logo theme={theme} />;
   const en = (exchangeCatalog?.locale ?? c?.locale ?? language) === "en",
     t = (fr: string, enText: string) => (en ? enText : fr);
   const selected = branch(c?.directory.family ?? [], family);

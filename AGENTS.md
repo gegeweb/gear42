@@ -98,6 +98,20 @@ L'exécution autonome ne doit s'arrêter que dans les situations suivantes :
 - Documenter les résultats, les limitations et les anomalies résiduelles.
 - Conserver les mesures de performance significatives comme références de non-régression.
 
+### Exécution des tests Electron sous macOS
+
+- Le démarrage d’Electron dans le sandbox Codex peut échouer avant le chargement de l’application en raison des restrictions d’accès aux services natifs de macOS, notamment Launch Services.
+- Ce comportement a été identifié lors de la qualification 0.10.0. Il ne constitue pas, à lui seul, une régression de Gear42.
+- Lorsque les symptômes correspondent à ce problème connu, exécuter les tests Electron concernés hors sandbox avec une demande d’élévation justifiée, en utilisant les règles d’approbation persistantes et le mécanisme auto_review configuré.
+- Si une règle persistante couvre déjà la commande, l’utiliser directement.
+- Conserver l’environnement Node.js local et le mécanisme DevelopmentRuntime.
+- Ne pas multiplier les tentatives dans le sandbox lorsque cette limitation est identifiée.
+- Ne pas modifier le runtime Electron, désactiver les protections macOS, affaiblir les tests ou modifier la configuration de sécurité pour contourner cette limitation.
+- Si l’exécution hors sandbox échoue également, procéder à un véritable diagnostic de régression.
+- Ne jamais déclarer un test réussi sans exécution effective.
+
+Références : [docs/feuille-0.10.md](docs/feuille-0.10.md) et [docs/qualification-publique.md](docs/qualification-publique.md).
+
 ### Intégration continue
 
 Maîtriser la consommation des ressources GitHub Actions.

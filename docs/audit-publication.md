@@ -47,9 +47,10 @@ chemin personnel concret n’a été confirmé dans les refs examinées.
 
 Deux PNG sont actuellement suivis dans `resources/branding/` :
 `gear42-dark.png` et `gear42-light.png`, les variantes du logo à roue
-dentée. Leur création a été assistée par IA générative. Le projet de
-conditions d’utilisation est documenté dans
-`resources/branding/LICENSE.md` et ne revendique pas de droits exclusifs,
+dentée. Ils sont conservés comme fixtures des tests image et XLSX. L’identité
+graphique courante est fournie par `gear42.svg`, `gear42-icon.svg`, son PNG
+dérivé `gear42-icon.png` et `favicon.svg`; leurs conditions sont documentées dans
+`resources/branding/LICENSE.md` et ne revendiquent pas de droits exclusifs,
 marque déposée ni titularité juridiquement établie.
 
 Le logo vintage n’est plus maintenu ni utilisé par le projet et a été retiré
@@ -150,8 +151,8 @@ Références : [protection des branches](https://docs.github.com/en/repositories
   qu’il peut accorder. Les éventuels droits de tiers et l’origine visuelle
   détaillée restent incertains; l’autorisation n’est pas une garantie à leur
   sujet.
-- Le périmètre et le texte de `resources/branding/LICENSE.md` sont validés
-  pour les deux logos actuellement maintenus.
+- Le périmètre et le texte de `resources/branding/LICENSE.md` couvrent les
+  ressources SVG courantes et les PNG historiques conservés comme fixtures.
 - Confirmer que `LICENSE-DOCS` correspond au texte officiel CC BY-SA 4.0
   attendu; son URL canonique est fournie.
 - Revoir les licences amont et notices pour tout paquet installable futur.

@@ -2,8 +2,11 @@
 
 ## Éléments couverts
 
-Ces conditions s’appliquent aux deux variantes actuellement maintenues dans
-ce répertoire : `gear42-dark.png` et `gear42-light.png`.
+Ces conditions s’appliquent aux ressources graphiques Gear42 maintenues dans
+ce répertoire, notamment `gear42.svg`, `gear42-icon.svg`, `gear42-icon.png`
+(dérivé du SVG) et `favicon.svg`.
+Les variantes PNG historiques `gear42-dark.png` et `gear42-light.png` restent
+couvertes par les mêmes autorisations pendant leur présence comme fixtures.
 
 Gear42 est développé avec l’assistance d’outils d’intelligence artificielle,
 y compris pour la création graphique. Aucune exclusivité, marque déposée ou

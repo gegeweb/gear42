@@ -45,29 +45,35 @@ async function test() {
           .waitFor();
     }
     const assert = require("node:assert/strict");
-    async function checkLogo(selector, variant) {
-      const image = w.locator(selector + " .brand img");
+    async function checkLogo(selector, accent, wordmark, label) {
+      const image = w.locator(selector + " .brand svg");
+      const rgb = (hex) =>
+        "rgb(" +
+        (hex.match(/[a-f\d]{2}/gi) ?? [])
+          .map((channel) => Number.parseInt(channel, 16))
+          .join(", ") +
+        ")";
       await w.waitForFunction(
-        ({ selector, variant }) => {
-          const img = document.querySelector(selector + " .brand img");
+        ({ selector, accent, wordmark }) => {
+          const svg = document.querySelector(selector + " .brand svg");
           return (
-            img?.complete &&
-            img.naturalWidth === 2172 &&
-            img.currentSrc.includes("gear42-" + variant)
+            svg &&
+            getComputedStyle(svg.querySelector(".accent")).fill === accent &&
+            getComputedStyle(svg.querySelector(".wordmark")).fill === wordmark
           );
         },
-        { selector, variant },
+        { selector, accent: rgb(accent), wordmark: rgb(wordmark) },
       );
       if (process.env.GEAR42_PREVIEW)
         await image.screenshot({
           scale: "css",
           path: require("node:path").join(
             process.env.GEAR42_PREVIEW,
-            "logo-" + variant + ".png",
+            "logo-" + label + ".png",
           ),
         });
     }
-    await checkLogo("article", "dark");
+    await checkLogo("article", "#f67b29", "#f7f2f1", "dark");
     await w.locator("input").fill("Scène principale");
     await click("Créer la démo");
     await click("Référentiels");
@@ -433,15 +439,23 @@ async function test() {
     await w.getByRole("button", { name: "View", exact: true }).waitFor();
     await w.getByLabel("Theme", { exact: true }).selectOption("light");
     await w.locator("main.light").waitFor();
-    await checkLogo("header", "light");
+    await checkLogo("header", "#f67b29", "#0b123b", "light-explicit");
     await w.getByLabel("Theme").selectOption("system");
     await w.locator("main.system").waitFor();
-    for (const colorScheme of ["dark", "light"]) {
-      await w.emulateMedia({ colorScheme });
-      await checkLogo("header", colorScheme);
-    }
+    await w.emulateMedia({ colorScheme: "dark" });
+    await checkLogo("header", "#0028e0", "#f7f2f1", "system-dark");
+    await w.emulateMedia({ colorScheme: "light" });
+    await checkLogo("header", "#0028e0", "#0b123b", "system-light");
     await w.getByLabel("Theme").selectOption("light");
     await w.locator("main.light").waitFor();
+    await w.emulateMedia({ colorScheme: "dark" });
+    await checkLogo("header", "#f67b29", "#0b123b", "light-independent");
+    await w.getByLabel("Theme").selectOption("dark");
+    await w.locator("main.dark").waitFor();
+    await checkLogo("header", "#f67b29", "#f7f2f1", "dark-explicit");
+    await w.getByLabel("Theme").selectOption("light");
+    await w.locator("main.light").waitFor();
+    await w.emulateMedia({ colorScheme: "light" });
     await click("View");
     await preview("light");
     await click("Edit");
@@ -525,7 +539,7 @@ async function test() {
     await w.getByText(/42.50/).first().waitFor();
     await click("Close");
     await click("About");
-    await checkLogo("dialog", "light");
+    await checkLogo("dialog", "#f67b29", "#0b123b", "dialog-light");
     await w.getByText("Gear42 — Don't PIMic!").waitFor();
     const { version, author, license } = require("../package.json");
     assert.equal(await app.evaluate(({ app }) => app.getVersion()), version);

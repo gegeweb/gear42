@@ -3,8 +3,7 @@
 Le référentiel libre du matériel technique · Gérald Niel · GeGeWeb.42
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="resources/branding/gear42-dark.png">
-  <img alt="Gear42" src="resources/branding/gear42-light.png" width="360">
+  <img alt="Gear42" src="resources/branding/gear42.svg" width="360">
 </picture>
 
 Gear42 est un logiciel libre de gestion de catalogues de références techniques pour les métiers du spectacle, y compris le backline. Le projet est indépendant et en développement actif. La version applicative du dépôt est **0.10.0**; ce numéro ne désigne pas un paquet prêt à installer sur un poste utilisateur.
@@ -60,7 +59,7 @@ Les orientations du projet, les choix fonctionnels, architecturaux et graphiques
 
 - Code source original : [GPL-3.0-or-later](LICENSE). Cette licence ne s’étend pas automatiquement aux autres éléments ci-dessous.
 - Documentation originale de Gear42 : [CC BY-SA 4.0](LICENSE-DOCS), dans le périmètre décrit par ce fichier. Les extraits et contenus tiers gardent leur licence et attribution propres.
-- Identité graphique et deux variantes du logo à roue dentée dans `resources/branding/` : conditions spécifiques dans [resources/branding/LICENSE.md](resources/branding/LICENSE.md).
+- Identité graphique SVG dans `resources/branding/` : conditions spécifiques dans [resources/branding/LICENSE.md](resources/branding/LICENSE.md). `gear42-icon.png` est dérivé de sa source SVG pour les icônes Electron; les anciens PNG restent utilisés comme fixtures de tests.
 - La variante vintage a été retirée de l’arborescence courante, mais reste dans des commits et tags historiques; les conditions graphiques actuelles ne la couvrent pas. Voir [l’audit de publication](docs/audit-publication.md).
 - Dépendances et ressources tierces : leurs licences respectives; consulter [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) et [NOTICE.md](NOTICE.md). Les exemples de code et données ne reçoivent pas automatiquement la licence documentaire.
 

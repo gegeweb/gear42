@@ -134,6 +134,20 @@ La consolidation ajoute les durées, compteurs de requêtes, détails de tokens 
 
 Les suites simulées et les résultats X8, DM3 et LA12X sont détaillés dans [la proposition d’enrichissement](docs/proposition-enrichissement-assiste.md). DM3 a validé cache, décisions et distinction Dante; son coût froid estimé de 0,008133 USD n’est pas une facturation. LA12X a utilisé une seule tentative froide gpt-6.1-terra (1 901 tokens entrants, 2 317 sortants dont 356 de raisonnement; 29,549 s; estimation standard d’environ 0,013486 USD) puis une relance à chaud sans appel fournisseur. Les décisions (correction puissance avec condition tous canaux chargés, acceptation Classe D, refus alimentation, report poids) persistent au journal R3. La première expiration LA12X reste de consommation inconnue, non imputable à partir du total agrégé OpenAI communiqué. Le démarrage Electron est corrigé : `scripts/start-electron.cjs` appelle `electron/cli.js` avec le projet absolu et, sur macOS, dirige le CLI vers une copie locale versionnée et persistante de la distribution. Les onze parcours Electron, 145 tests métier, compilation, Prettier des fichiers du jalon et `git diff --check` passent. La clôture est locale, sans publication distante. La qualification multiplateforme reste planifiée en 0.10.0 et le traitement par lots en V2.
 
-## Amélioration graphique ultérieure
+## Identité graphique SVG
 
-Étudier la création d’un logo SVG unique dont les couleurs s’adaptent aux thèmes clair et sombre. Cette amélioration n’est pas incluse dans la préparation à la publication publique.
+L’identité graphique SVG validée est intégrée : logo inline piloté par le
+thème du catalogue et l’apparence système, favicon SVG, icône orange des
+fenêtres Electron et logo adaptatif dans le README. Le PNG 512 × 512 pour
+Electron est produit à partir du SVG par `scripts/render-branding-icon.cjs`,
+appelé lors des tests et builds. Les anciens PNG restent
+présents comme fixtures de tests image et XLSX. Les exports PDF ne dépendaient
+pas des logos et conservent leur rendu actuel. Cette intégration ne change ni
+la version 0.10.0 ni le schéma SQLite.
+
+La compilation de production et les 148 tests automatisés passent. Sur macOS
+27 ARM64 hors sandbox, `test:ui:all` passe les onze parcours avec Electron
+45.8.3, dont les parcours PDF. Le scénario général vérifie les quatre palettes
+et les captures des configurations clair/sombre et Système ont été inspectées.
+Le SIGABRT macOS observé dans le sandbox correspond au blocage Launch Services
+documenté dans [la qualification 0.10.0](docs/feuille-0.10.md).
